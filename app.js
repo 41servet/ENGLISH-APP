@@ -13,7 +13,7 @@ const TILE_COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8'];
 
 /* ---------- durum ---------- */
 const KEY = 'englishapp.v1';
-const blank = () => ({ w:{}, custom:[], extra:{}, read:{}, quiz:{}, days:{}, star:{}, settings:{dir:'en'} });
+const blank = () => ({ w:{}, custom:[], extra:{}, read:{}, quiz:{}, days:{}, star:{}, docs:{}, settings:{dir:'en'} });
 let S;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = blank(); }
 let saveT;
@@ -22,11 +22,12 @@ const today = () => { const d = new Date(); return d.getFullYear() + '-' + Strin
 const bump = (k, n = 1) => { const d = S.days[today()] ||= {}; d[k] = (d[k] || 0) + n; save(); streak(); };
 
 /* ---------- veri ---------- */
-let VOCAB = [], LESSONS = [], QUIZ = {};
+let VOCAB = [], LESSONS = [], QUIZ = {}, DOCS = [];
 const SETS = {
   set1: { name:'1-İngilizce Eğitim Seti', sub:'A1–C2 görselli dersler', color:'c1' },
   set2: { name:'2-İngilizce Eğitim Seti', sub:'Kelime listeleri, konuşma', color:'c2' },
   quizlet: { name:'Quizlet Voc.', sub:'Konulara göre kelime grupları', color:'c3' },
+  hayat: { name:'3-Hayat Kimya', sub:'İş dokümanları ve iş İngilizcesi', color:'c5' },
   mine: { name:'Benim Gruplarım', sub:'Kendi eklediğin kelimeler', color:'c4' },
 };
 const allGroups = () => VOCAB.concat(S.custom.map(g => ({...g, set:'mine'})));
@@ -77,7 +78,7 @@ function grade(gid, w, ok) {
 /* ---------- yönlendirme ---------- */
 const routes = {
   home: Home, set: SetView, level: LevelView, page: PageView, group: GroupView, study: Study,
-  list: WordList, quiz: GrammarQuiz, vquiz: VocabQuiz, review: Review, add: AddWord, report: Report, about: About,
+  list: WordList, quiz: GrammarQuiz, vquiz: VocabQuiz, review: Review, add: AddWord, report: Report, about: About, doc: DocReader,
 };
 function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'home';
@@ -114,6 +115,7 @@ function Home() {
     <a class="tile big c1" href="#set/set1"><b>1-İngilizce Eğitim Seti</b><span>A1–C2 görselli dersler + quiz</span></a>
     <a class="tile big c2" href="#set/set2"><b>2-İngilizce Eğitim Seti</b><span>1000 kelime · konuşma</span></a>
     <a class="tile big c3" href="#set/quizlet"><b>Quizlet Voc.</b><span>${VOCAB.filter(g=>g.set==='quizlet').length} kelime grubu</span></a>
+    <a class="tile big c5" href="#set/hayat"><b>3-Hayat Kimya</b><span>İş dokümanları · iş kelimeleri</span></a>
     <a class="tile big c4" href="#set/mine"><b>Benim Gruplarım</b><span>${S.custom.length} grup</span></a>
   </div>
   <a class="card" href="#review" style="display:flex;align-items:center;gap:14px;text-decoration:none">
@@ -136,14 +138,15 @@ function SetView(id) {
     html += `</div><h3>Bu setin kelimeleri</h3><p class="mute small">A1 ve A2'deki kelime sayfaları (renkler, aile, meslekler…) Quizlet Voc. içindeki aynı konulu gruplarla çalışılabilir. Seviyelere özel kelime listeleri sonraki sürümde eklenecek.</p>`;
   } else {
     const gs = allGroups().filter(g => g.set === id);
+    if (id === 'hayat') html += hayatDocsHtml() + `<h3>İş kelimeleri</h3><p class="mute small" style="margin-top:0">Dokümanlardan çıkarılan teknik kelimeler. Kart kart çalış, örnek cümleler dokümanlardan.</p>`;
     if (id === 'set2') html += `<p class="mute" style="margin-top:0">"Türkçe Okunuşlarıyla ve Anlamlarıyla 1000 Kelime" listesi türlerine göre gruplandı. Kartlarda okunuşu da görürsün.</p>`;
     if (id === 'mine') html += `<p class="mute" style="margin-top:0">Kendi gruplarını <a href="#add">Kelime Ekle</a> sekmesinden oluşturabilirsin. Kart çalışırken ☆ yıldıza basarak favori listeleri (★) de oluşturabilirsin.</p>`;
     html += `<input type="search" class="search" id="q" placeholder="Grup ara…">`;
     html += `<div class="list" id="gl">` + gs.map((g, i) => groupItem(g, i)).join('') + `</div>`;
     if (!gs.length) html += `<div class="empty">Henüz grup yok.</div>`;
-    if (id === 'set2') html += `<h3>Yakında</h3><div class="note">Video setleri (46 gramer videosu), shadowing ses kayıtları ve 27 kitap sonraki sürümlerde eklenecek. Videolardaki her yapı için kısa açıklama ve mini quiz hazırlanacak.</div>`;
   }
   view.innerHTML = html;
+  if (id === 'hayat') bindHayat();
   const q = $('#q'); if (q) q.oninput = () => { const v = q.value.toLocaleLowerCase('tr'); document.querySelectorAll('#gl .item').forEach(el => el.hidden = !el.dataset.n.includes(v)); };
 }
 function groupItem(g, i) {
@@ -711,12 +714,169 @@ $('#sheet').onclick = e => { if (e.target.id === 'sheet') $('#sheet').hidden = t
 $('#trIn').oninput = doTranslate;
 $('#trDir').onclick = e => { const d = e.target.dataset.d; if (!d) return; trDir = d; document.querySelectorAll('#trDir button').forEach(b => b.classList.toggle('on', b === e.target)); doTranslate(); };
 
+/* ---------- Doküman okuyucu (Hayat Kimya) ---------- */
+// Telefondan açılan PDF'ler internete gönderilmez; bu cihazda (IndexedDB) saklanır.
+const IDB = {
+  db: null,
+  open() { return this.db ||= new Promise((res, rej) => { const r = indexedDB.open('englishapp-docs', 1); r.onupgradeneeded = () => r.result.createObjectStore('docs', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+  async tx(mode, fn) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('docs', mode); const st = t.objectStore('docs'); const out = fn(st); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); }); },
+  put(d) { return this.tx('readwrite', s => s.put(d)); },
+  get(id) { return this.tx('readonly', s => s.get(id)); },
+  del(id) { return this.tx('readwrite', s => s.delete(id)); },
+  all() { return this.tx('readonly', s => s.getAll()); },
+};
+function hayatDocsHtml() {
+  const folders = [...new Set(DOCS.map(d => d.folder))];
+  let h = `<p class="mute" style="margin-top:0">Dokümanı aç, anlamını merak ettiğin kelimeye dokun: Türkçesi çıkar, istersen favorilerine eklersin. Her sayfanın altında "Sayfanın Türkçesi" butonu var.</p>
+    <div class="card" style="margin-bottom:12px"><b>Yeni doküman aç</b><p class="mute small" style="margin:4px 0 10px">Listede olmayan bir PDF'i telefonundan (ör. OneDrive) seçip aynı şekilde okuyabilirsin. Dosya sadece bu telefonda saklanır.</p>
+    <label class="btn" style="margin:0;width:100%">PDF seç<input type="file" id="docIn" accept="application/pdf,.pdf" hidden></label><div class="list" id="myDocs" style="margin-top:10px"></div></div>`;
+  for (const f of folders) {
+    h += `<h3>${esc(f)}</h3><div class="list">` + DOCS.filter(d => d.folder === f).map((d, i) => { const r = (S.docs || {})[d.id];
+      return `<a class="item" href="#doc/${d.id}"><span class="dot ${TILE_COLORS[(i + 4) % 8]}">PDF</span><span class="grow"><b>${esc(d.title)}</b><small>${d.pages} sayfa${r && r.last ? ` · kaldığın yer s.${r.last}` : ''}</small></span></a>`; }).join('') + `</div>`;
+  }
+  return h;
+}
+async function bindHayat() {
+  const box = $('#myDocs'); const inp = $('#docIn'); if (!inp) return;
+  const draw = async () => { let ds = []; try { ds = await IDB.all(); } catch {}
+    box.innerHTML = ds.sort((a, b) => b.at - a.at).map(d => { const r = (S.docs || {})[d.id];
+      return `<div class="item"><a class="grow" href="#doc/${d.id}" style="text-decoration:none;color:inherit"><b>${esc(d.name)}</b><small>Telefonunda · ${d.pages || '?'} sayfa${r && r.last ? ` · s.${r.last}` : ''}</small></a><button class="btn ghost sm" data-del="${d.id}" style="flex:none">Sil</button></div>`; }).join(''); };
+  draw();
+  box.onclick = async e => { const b = e.target.closest('[data-del]'); if (!b) return; await IDB.del(b.dataset.del); toast('Telefondan silindi'); draw(); };
+  inp.onchange = async e => { const f = e.target.files[0]; if (!f) return;
+    const id = 'local-' + Date.now().toString(36); toast('Kaydediliyor…');
+    try { await IDB.put({ id, name: f.name.replace(/\.pdf$/i, ''), data: await f.arrayBuffer(), at: Date.now() }); location.hash = 'doc/' + id; }
+    catch { toast('Dosya kaydedilemedi (telefonda yer az olabilir)'); } };
+}
+let DICT = null;
+function dict() {
+  if (DICT) return DICT;
+  DICT = new Map();
+  const add = (en, tr) => { const k = en.toLowerCase().trim(); if (k && tr && !DICT.has(k)) DICT.set(k, tr); };
+  for (const g of allGroups()) if (g.set === 'hayat') for (const w of wordsOf(g)) add(w.en, w.tr);
+  for (const g of allGroups()) for (const w of wordsOf(g)) add(w.en.replace(/^(to|a|an|the) /i, ''), w.tr);
+  return DICT;
+}
+function lookup(word) {
+  const d = dict(); const w = word.toLowerCase().replace(/’/g, "'").replace(/'s$/, '');
+  const tries = [w, w.replace(/ies$/, 'y'), w.replace(/es$/, ''), w.replace(/s$/, ''), w.replace(/ed$/, ''), w.replace(/ed$/, 'e'), w.replace(/d$/, ''), w.replace(/ing$/, ''), w.replace(/ing$/, 'e'), w.replace(/ly$/, ''), w.replace(/(.)\1(ed|ing)$/, '$1')];
+  for (const t of tries) if (t.length > 1 && d.has(t)) return { en: t, tr: d.get(t) };
+  return null;
+}
+const WCH = /[A-Za-zÀ-ɏ'’\-]/;
+function wordAt(x, y) {
+  let node, off;
+  if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); if (!r) return null; node = r.startContainer; off = r.startOffset; }
+  else if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (!p) return null; node = p.offsetNode; off = p.offset; }
+  if (!node || node.nodeType !== 3) return null;
+  const t = node.textContent; let a = off, b = off;
+  if (a > 0 && !WCH.test(t[a] || '') && WCH.test(t[a - 1])) a--;
+  while (a > 0 && WCH.test(t[a - 1])) a--;
+  while (b < t.length && WCH.test(t[b])) b++;
+  let w = t.slice(a, b).replace(/^[-'’]+|[-'’]+$/g, '');
+  if (!/[A-Za-z]/.test(w) || w.length < 2) return null;
+  const rest = t.slice(b).match(/^\s+([A-Za-z\-]+)/); // iki kelimelik terimler: "gear pump"
+  const rg = document.createRange(); rg.setStart(node, a); rg.setEnd(node, Math.min(b, t.length));
+  return { w, next: rest && rest[1], rect: rg.getBoundingClientRect() };
+}
+function wordSheet(hit) {
+  let sh = $('#sheetWord');
+  if (!sh) { sh = document.createElement('div'); sh.id = 'sheetWord'; sh.className = 'sheet wsheet'; document.body.appendChild(sh); }
+  let en = hit.w, loc = null;
+  if (hit.next) { const two = lookup(hit.w + ' ' + hit.next); if (two) { loc = two; en = hit.w + ' ' + hit.next; } }
+  if (!loc) loc = lookup(hit.w);
+  const word = { en: loc ? loc.en : en.toLowerCase(), tr: loc ? loc.tr : '' };
+  const say = ICON_SAY.replace('<svg', '<svg width="22" height="22" style="fill:none;stroke:currentColor;stroke-width:2.2"');
+  const draw = () => {
+    sh.innerHTML = `<div class="sheet-box"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start">
+      <div><div style="font-size:26px;font-weight:900">${esc(word.en)}</div><div id="wTr" style="font-size:20px;font-weight:800;color:var(--v,#5b3df5);margin-top:4px">${word.tr ? esc(word.tr) : '<span class="mute small">Anlamı aranıyor…</span>'}</div>
+      <div class="mute small" id="wSrc">${loc ? 'Uygulamanın sözlüğünden' : ''}</div></div>
+      <button class="btn ghost sm" data-say style="flex:none">${say}</button></div>
+      <div class="row" style="margin-top:14px;flex-wrap:nowrap"><button class="btn" id="wFav" style="flex:1">☆ Favorilere ekle</button><button class="btn ghost" id="wMore" style="flex:none">Çeviri</button><button class="btn ghost" data-x style="flex:none">Kapat</button></div></div>`;
+  };
+  draw(); sh.hidden = false; speakIf(word.en);
+  if (!word.tr) (async () => {
+    const t = navigator.onLine ? await netTranslate(word.en) : '';
+    word.tr = t; const el = $('#wTr'); if (!el) return;
+    el.innerHTML = t ? esc(t) : '<span class="mute small">Bulunamadı. İnternet yoksa "Çeviri" butonundaki Google Translate linkini sonra deneyebilirsin.</span>';
+    if (t) $('#wSrc').textContent = 'İnternetten çeviri';
+  })();
+  sh.onclick = e => {
+    if (e.target === sh || e.target.closest('[data-x]')) { sh.hidden = true; return; }
+    if (e.target.closest('[data-say]')) return speak(word.en);
+    if (e.target.id === 'wMore') { sh.hidden = true; return openTranslate(word.en); }
+    if (e.target.id === 'wFav') { if (!word.tr) return toast('Anlamı bulunmadan eklenemez'); sh.hidden = true; favPicker({ id: 'doc' }, { en: word.en, tr: word.tr }); }
+  };
+}
+function speakIf(t) { if (S.settings.auto) speak(t); }
+async function DocReader(id) {
+  const meta = DOCS.find(d => d.id === id);
+  setTitle(meta ? meta.title : 'Doküman', '#set/hayat'); setTab('home');
+  view.innerHTML = '<div class="empty">Doküman açılıyor…</div>';
+  let src, name;
+  try {
+    const lib = await loadPdfjs();
+    if (meta) { src = { url: meta.file, disableRange: true, disableStream: true }; name = meta.title; }
+    else { const d = await IDB.get(id); if (!d) { view.innerHTML = '<div class="empty">Bu doküman telefonda bulunamadı. Tekrar seçmen gerekiyor.</div>'; return; } src = { data: d.data.slice(0) }; name = d.name; setTitle(name, '#set/hayat'); }
+    const pdf = await lib.getDocument(src).promise;
+    if (!meta) IDB.get(id).then(d => { if (d && !d.pages) { d.pages = pdf.numPages; IDB.put(d); } });
+    if (location.hash !== '#doc/' + id) return;
+    S.docs ||= {}; const R = S.docs[id] ||= {}; R.name = name;
+    view.innerHTML = `<div class="note small" style="margin-bottom:10px">Anlamını öğrenmek istediğin kelimeye dokun. ${pdf.numPages} sayfa.</div><div id="pages"></div>`;
+    const wrap = $('#pages'); const W = wrap.clientWidth;
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const d = document.createElement('div'); d.className = 'docpage'; d.dataset.n = n;
+      d.innerHTML = `<div class="pgwrap" style="height:${Math.round(W * 1.3)}px"></div><div class="row pgbar"><span class="mute small">Sayfa ${n} / ${pdf.numPages}</span><button class="btn ghost sm" data-tr="${n}">Sayfanın Türkçesi</button><button class="btn ghost sm" data-mark="${n}">${R.last === n ? '🔖 Burada kaldım' : 'Burada kaldım'}</button></div><div class="pgtr" hidden></div>`;
+      wrap.appendChild(d);
+    }
+    const texts = {};
+    const render = async (n) => {
+      const d = wrap.querySelector(`.docpage[data-n="${n}"]`); if (!d || d.dataset.done) return; d.dataset.done = 1;
+      const page = await pdf.getPage(n); const vp0 = page.getViewport({ scale: 1 }); const scale = W / vp0.width; const vp = page.getViewport({ scale });
+      const pw = d.querySelector('.pgwrap'); pw.style.height = vp.height + 'px'; pw.style.setProperty('--scale-factor', scale);
+      const cv = document.createElement('canvas'); const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      cv.width = Math.floor(vp.width * dpr); cv.height = Math.floor(vp.height * dpr); cv.style.width = vp.width + 'px'; cv.style.height = vp.height + 'px';
+      pw.appendChild(cv);
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
+      const tc = await page.getTextContent(); texts[n] = tc;
+      const tl = document.createElement('div'); tl.className = 'textLayer'; pw.appendChild(tl);
+      try { await lib.renderTextLayer({ textContentSource: tc, container: tl, viewport: vp, textDivs: [] }).promise; } catch {}
+    };
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { const n = +e.target.dataset.n; render(n); render(n + 1); } }), { rootMargin: '600px' });
+    wrap.querySelectorAll('.docpage').forEach(d => io.observe(d));
+    if (R.last > 1) { await render(R.last); wrap.querySelector(`.docpage[data-n="${R.last}"]`).scrollIntoView(); }
+    wrap.onclick = async e => {
+      const m = e.target.closest('[data-mark]');
+      if (m) { const n = +m.dataset.mark; R.last = n; R.at = Date.now(); save(); wrap.querySelectorAll('[data-mark]').forEach(b => b.textContent = +b.dataset.mark === n ? '🔖 Burada kaldım' : 'Burada kaldım'); toast(`Sayfa ${n} işaretlendi`); return; }
+      const t = e.target.closest('[data-tr]');
+      if (t) { const n = +t.dataset.tr; const box = t.closest('.docpage').querySelector('.pgtr');
+        if (!box.hidden) { box.hidden = true; return; } box.hidden = false;
+        if (box.dataset.ok) return;
+        if (!navigator.onLine) { box.innerHTML = '<span class="mute small">Sayfa çevirisi için internet gerekiyor. Tek tek kelimelere dokunarak uygulamanın sözlüğünü kullanabilirsin.</span>'; return; }
+        await render(n); const tc = texts[n];
+        const txt = (tc ? tc.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join('') : '').replace(/[ \t]+/g, ' ').trim();
+        if (!txt) { box.innerHTML = '<span class="mute small">Bu sayfada okunabilir yazı yok (resim olabilir).</span>'; return; }
+        const paras = txt.split(/\n\s*\n|\n(?=[A-Z•\-])/).map(p => p.replace(/\s*\n\s*/g, ' ').trim()).filter(p => /[a-z]{3}/i.test(p));
+        box.innerHTML = '<span class="mute small">Çevriliyor…</span>';
+        const chunks = []; let cur = '';
+        for (const p of paras) { if ((cur + ' ' + p).length > 450 && cur) { chunks.push(cur); cur = ''; } cur = cur ? cur + ' ' + p : p; if (cur.length > 450) { chunks.push(...cur.match(/[\s\S]{1,450}(?:\s|$)/g)); cur = ''; } }
+        if (cur) chunks.push(cur);
+        let html = '';
+        for (let k = 0; k < chunks.length && k < 12; k++) { const tr = await netTranslate(chunks[k]); html += `<div class="pgpair"><p class="en">${esc(chunks[k])}</p><p class="tr">${tr ? esc(tr) : '<span class="mute">(çevrilemedi)</span>'}</p></div>`; box.innerHTML = html + (k + 1 < chunks.length ? '<span class="mute small">Çevriliyor…</span>' : ''); }
+        if (chunks.length > 12) html += '<p class="mute small">Sayfa çok uzun; ilk kısmı çevrildi.</p>';
+        box.innerHTML = html; box.dataset.ok = 1; return; }
+      if (e.target.closest('.pgwrap')) { const hit = wordAt(e.clientX, e.clientY); if (hit) wordSheet(hit); }
+    };
+    bump('pages');
+  } catch (err) { console.error(err); view.innerHTML = '<div class="empty">Doküman açılamadı. İnternet bağlantını kontrol et.</div>'; }
+}
+
 /* ---------- başlat ---------- */
 async function boot() {
   view.innerHTML = '<div class="empty">Yükleniyor…</div>';
   try {
-    const [v, l, q] = await Promise.all(['data/vocab.json', 'data/lessons.json', 'data/quiz.json'].map(u => fetch(u).then(r => r.json())));
-    VOCAB = v; LESSONS = l; QUIZ = q;
+    const [v, l, q, d] = await Promise.all(['data/vocab.json', 'data/lessons.json', 'data/quiz.json', 'data/docs.json'].map(u => fetch(u).then(r => r.json()).catch(() => u.includes('docs') ? [] : Promise.reject())));
+    VOCAB = v; LESSONS = l; QUIZ = q; DOCS = d;
   } catch (e) { view.innerHTML = '<div class="empty">Veriler yüklenemedi. İnternet bağlantını kontrol et.</div>'; return; }
   streak(); route();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

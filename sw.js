@@ -1,12 +1,12 @@
 // ENGLISH APP service worker: uygulama kabuğu ve veriler önbellekte, ders sayfaları açıldıkça önbelleğe alınır.
-const V = 'english-app-v3';
-const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'data/vocab.json', 'data/lessons.json', 'data/quiz.json'];
+const V = 'english-app-v4';
+const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'data/vocab.json', 'data/lessons.json', 'data/quiz.json', 'data/docs.json'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== 'english-app-pages').map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  if (url.pathname.includes('/pages/')) {
+  if (/\/(pages|docs|lib)\//.test(url.pathname)) {
     // ders sayfaları: önce önbellek, yoksa indir ve sakla
     e.respondWith(caches.open('english-app-pages').then(async c => { const hit = await c.match(e.request); if (hit) return hit; const r = await fetch(e.request); if (r.ok) c.put(e.request, r.clone()); return r; }));
     return;

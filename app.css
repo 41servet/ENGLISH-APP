@@ -201,3 +201,22 @@ textarea{min-height:140px;resize:vertical}
 .pchk input{width:20px;height:20px;flex:none;margin-top:2px}
 .pdfcard{background:linear-gradient(135deg,#fff4e6,#ffe8f0)}
 @media (prefers-color-scheme:dark){.pdfcard{background:linear-gradient(135deg,#3a2614,#3a1426)}}
+
+/* doküman okuyucu */
+.docpage{background:#fff;border-radius:18px;box-shadow:0 6px 20px rgba(60,40,160,.10);margin-bottom:16px;overflow:hidden}
+.pgwrap{position:relative;background:#f4f2ff;overflow:hidden}
+.pgwrap canvas{display:block}
+.textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;text-size-adjust:none;-webkit-text-size-adjust:none;forced-color-adjust:none;transform-origin:0 0;z-index:2}
+.textLayer span,.textLayer br{color:transparent;position:absolute;white-space:pre;cursor:pointer;transform-origin:0% 0%}
+.textLayer ::selection{background:rgba(91,61,245,.25)}
+.textLayer .endOfContent{display:none}
+.pgbar{padding:8px 10px;gap:6px;align-items:center}
+.pgbar .mute{flex:1}
+.pgtr{padding:4px 14px 14px;border-top:1px solid #eee}
+.pgpair{padding:10px 0;border-bottom:1px dashed #e5e0ff}
+.pgpair:last-child{border-bottom:0}
+.pgpair p{margin:0}
+.pgpair .en{color:#666;font-size:14px}
+.pgpair .tr{font-weight:700;margin-top:4px}
+.wsheet .sheet-box{border-top:6px solid #5b3df5}
+.wsheet .row>.btn#wFav{flex:1}
