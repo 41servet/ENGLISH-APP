@@ -418,6 +418,7 @@ function AddWord() {
     <textarea id="bulk" placeholder="apple - elma&#10;run out of - tükenmek&#10;improve: geliştirmek"></textarea>
     <div class="row" style="margin-top:12px"><button class="btn" id="bsave">Hepsini ekle</button></div></div>
   ${S.custom.length ? `<h3>Benim gruplarım</h3><div class="list">${S.custom.map((g, i) => groupItem({ ...g, set:'mine' }, i)).join('')}</div>` : ''}`;
+  if (PENDING_ADD) { $('#en').value = PENDING_ADD.en; $('#tr').value = PENDING_ADD.tr; PENDING_ADD = null; }
   const sel = $('#grp'), nw = $('#newwrap');
   const last = S.settings.lastGroup; if (last && gs.some(g => g.id === last)) sel.value = last;
   const sync = () => nw.hidden = sel.value !== '__new'; sel.onchange = sync; sync();
@@ -495,6 +496,58 @@ function About() {
   <ul><li>1-İngilizce Eğitim Seti: A1–C2 PDF sayfaları, orijinal görselleriyle.</li><li>2-İngilizce Eğitim Seti: 1000 Kelime listesi (okunuşlarıyla).</li><li>Quizlet Voc.: konu gruplarına göre kelimeler.</li></ul>
   <p class="mute small">Ana ekrana eklemek için: tarayıcı menüsü → "Ana ekrana ekle". Böylece uygulama gibi açılır ve açtığın içerik internetsiz de çalışır.</p></div>`;
 }
+
+/* ---------- Hızlı çeviri ---------- */
+const norm = s => s.toLocaleLowerCase('tr').replace(/[.,!?;:"'’()]/g, '').trim();
+let trDir = 'en', trT = null, trReq = 0;
+function openTranslate(pre) {
+  $('#sheet').hidden = false; const i = $('#trIn'); if (pre) i.value = pre; i.focus(); i.select(); doTranslate();
+}
+function localHits(q) {
+  const n = norm(q); if (!n) return [];
+  const hits = [];
+  for (const g of allGroups()) for (const w of wordsOf(g)) {
+    const a = norm(trDir === 'en' ? w.en : (w.tr || ''));
+    if (!a) continue;
+    const score = a === n ? 0 : a.startsWith(n) ? 1 : (trDir === 'tr' && a.split(/[ ,]+/).includes(n)) ? 1 : a.includes(n) ? 2 : 9;
+    if (score < 9) hits.push({ g, w, score });
+  }
+  const seen = new Set();
+  return hits.sort((a, b) => a.score - b.score || a.w.en.length - b.w.en.length).filter(h => { const k = h.w.en.toLowerCase() + '|' + h.w.tr; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
+}
+function doTranslate() {
+  const q = $('#trIn').value.trim(); const out = $('#trOut');
+  clearTimeout(trT);
+  if (!q) { out.innerHTML = '<p class="mute small">Uygulamadaki kelimelerde arar; internet varsa çeviri sonucunu da gösterir.</p>'; return; }
+  const hits = localHits(q);
+  const gt = `https://translate.google.com/?sl=${trDir === 'en' ? 'en' : 'tr'}&tl=${trDir === 'en' ? 'tr' : 'en'}&text=${encodeURIComponent(q)}&op=translate`;
+  out.innerHTML = `<div class="tr-res" id="trNet"><span class="mute small">Çeviri aranıyor…</span></div>
+    ${hits.length ? `<div class="tr-res"><b class="small mute">Uygulamadaki kelimelerde</b>${hits.map((h, i) => `<div class="tr-hit"><div><b>${esc(h.w.en)}</b>${esc(h.w.tr)}<div class="mute small">${esc(h.g.name)}</div></div><button class="btn ghost sm" data-say="${esc(h.w.en)}" aria-label="Dinle">${ICON_SAY.replace('<svg', '<svg width="20" height="20" style="fill:none;stroke:currentColor;stroke-width:2.2"')}</button></div>`).join('')}</div>` : ''}
+    <div class="row" style="margin-top:12px"><a class="btn ghost sm" href="${gt}" target="_blank" rel="noopener">Google Translate'te aç</a></div>`;
+  const id = ++trReq;
+  trT = setTimeout(async () => {
+    const box = $('#trNet'); if (!box) return;
+    if (!navigator.onLine) { box.innerHTML = '<span class="mute small">İnternet yok. Yukarıdaki sonuçlar uygulamanın kendi kelimelerinden.</span>'; return; }
+    try {
+      const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(q)}&langpair=${trDir === 'en' ? 'en|tr' : 'tr|en'}`);
+      const d = await r.json(); if (id !== trReq) return;
+      const t = d && d.responseData && d.responseData.translatedText;
+      if (!t || /MYMEMORY WARNING|QUERY LENGTH/i.test(t)) throw 0;
+      const alts = [...new Set((d.matches || []).map(m => m.translation).filter(x => x && x.toLowerCase() !== t.toLowerCase() && x.length < 60))].slice(0, 3);
+      const en = trDir === 'en' ? q : t, tr = trDir === 'en' ? t : q;
+      box.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><div class="big">${esc(t)}</div>${alts.length ? `<div class="mute small">Diğer: ${alts.map(esc).join(', ')}</div>` : ''}</div>
+        <button class="btn ghost sm" data-say="${esc(en)}">${ICON_SAY.replace('<svg', '<svg width="20" height="20" style="fill:none;stroke:currentColor;stroke-width:2.2"')}</button></div>
+        <button class="btn sm" id="trAdd" style="margin-top:10px;width:100%">Bu kelimeyi gruba ekle</button>`;
+      $('#trAdd').onclick = () => { $('#sheet').hidden = true; PENDING_ADD = { en, tr }; if (location.hash === '#add') AddWord(); else location.hash = 'add'; };
+    } catch { if (id === trReq && $('#trNet')) $('#trNet').innerHTML = '<span class="mute small">Çeviri servisine ulaşılamadı. Google Translate butonunu kullanabilirsin.</span>'; }
+  }, 450);
+}
+let PENDING_ADD = null;
+$('#fab').onclick = () => openTranslate();
+$('#trClose').onclick = () => { $('#sheet').hidden = true; };
+$('#sheet').onclick = e => { if (e.target.id === 'sheet') $('#sheet').hidden = true; const s = e.target.closest('[data-say]'); if (s) speak(s.dataset.say); };
+$('#trIn').oninput = doTranslate;
+$('#trDir').onclick = e => { const d = e.target.dataset.d; if (!d) return; trDir = d; document.querySelectorAll('#trDir button').forEach(b => b.classList.toggle('on', b === e.target)); doTranslate(); };
 
 /* ---------- başlat ---------- */
 async function boot() {

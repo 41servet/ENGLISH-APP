@@ -21,6 +21,7 @@
   </button>
   <h1 id="title">ENGLISH APP</h1>
   <span class="streak" id="streak" title="Seri"></span>
+  <button class="fab" id="fab" aria-label="Çeviri"><svg viewBox="0 0 24 24"><path d="M4 5h9M8.5 3v2M6 5c0 4 3 7 6 8M11 5c0 4-3 8-7 9"/><path d="M13 21l4-9 4 9M14.5 18h5"/></svg><span>Çeviri</span></button>
 </header>
 <main id="view"></main>
 <nav class="tabs" id="tabs">
@@ -29,6 +30,14 @@
   <a href="#add" data-tab="add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Kelime Ekle</span></a>
   <a href="#report" data-tab="report"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Rapor</span></a>
 </nav>
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-box" role="dialog" aria-label="Çeviri">
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="font-size:18px">Hızlı çeviri</b><button class="btn ghost sm" id="trClose">Kapat</button></div>
+    <div class="seg" id="trDir" style="margin:10px 0"><button data-d="en" class="on">İngilizce → Türkçe</button><button data-d="tr">Türkçe → İngilizce</button></div>
+    <input type="search" id="trIn" placeholder="Kelime veya cümle yaz…" autocomplete="off" autocapitalize="none" enterkeyhint="search">
+    <div id="trOut"></div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 <script src="app.js"></script>
 </body>

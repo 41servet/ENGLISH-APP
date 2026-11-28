@@ -147,3 +147,17 @@ textarea{min-height:140px;resize:vertical}
 @media (prefers-color-scheme:dark){.note{background:#3d3000;color:#ffe066}}
 .search{margin-bottom:12px}
 @media (prefers-reduced-motion:reduce){.flip .inner{transition:none}.swipe-l,.swipe-r{animation:none}}
+
+.fab{flex:none;display:flex;align-items:center;gap:6px;border:0;border-radius:12px;height:40px;padding:0 12px;background:#fff;color:var(--violet);font-weight:900;font-size:14px;box-shadow:0 3px 10px rgba(0,0,0,.15);cursor:pointer}
+.fab svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.sheet{position:fixed;inset:0;z-index:60;background:rgba(20,14,50,.45);display:flex;align-items:flex-end;justify-content:center}
+.sheet[hidden]{display:none}
+.sheet-box{background:var(--bg);width:100%;max-width:640px;max-height:88vh;overflow:auto;border-radius:24px 24px 0 0;padding:16px 16px calc(20px + var(--safe-b));box-shadow:0 -10px 30px rgba(0,0,0,.2)}
+.tr-res{background:var(--card);border-radius:16px;padding:12px 14px;margin-top:10px;box-shadow:var(--shadow)}
+.sheet .row>.btn{flex:none}
+.tr-res .big{font-size:22px;font-weight:900;color:var(--violet);line-height:1.25}
+.tr-hit{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.tr-hit:last-child{border-bottom:0}
+.tr-hit div{flex:1}
+.tr-hit b{display:block}
+@media (max-width:380px){.streak{display:none}}
