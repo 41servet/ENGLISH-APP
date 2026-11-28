@@ -32,7 +32,7 @@ const SETS = {
 const allGroups = () => VOCAB.concat(S.custom.map(g => ({...g, set:'mine'})));
 const groupById = id => allGroups().find(g => g.id === id);
 const wordsOf = g => (g.words || []).concat(S.extra[g.id] || []);
-const wkey = (gid, w) => gid + '::' + w.en.toLowerCase();
+const wkey = (gid, w) => (w.src || gid) + '::' + w.en.toLowerCase();
 const st = (gid, w) => S.w[wkey(gid, w)];
 const isKnown = s => s && s.b >= 1;
 const isLearned = s => s && s.b >= 3;
@@ -137,7 +137,7 @@ function SetView(id) {
   } else {
     const gs = allGroups().filter(g => g.set === id);
     if (id === 'set2') html += `<p class="mute" style="margin-top:0">"Türkçe Okunuşlarıyla ve Anlamlarıyla 1000 Kelime" listesi türlerine göre gruplandı. Kartlarda okunuşu da görürsün.</p>`;
-    if (id === 'mine') html += `<p class="mute" style="margin-top:0">Kendi gruplarını <a href="#add">Kelime Ekle</a> sekmesinden oluşturabilirsin.</p>`;
+    if (id === 'mine') html += `<p class="mute" style="margin-top:0">Kendi gruplarını <a href="#add">Kelime Ekle</a> sekmesinden oluşturabilirsin. Kart çalışırken ☆ yıldıza basarak favori listeleri (★) de oluşturabilirsin.</p>`;
     html += `<input type="search" class="search" id="q" placeholder="Grup ara…">`;
     html += `<div class="list" id="gl">` + gs.map((g, i) => groupItem(g, i)).join('') + `</div>`;
     if (!gs.length) html += `<div class="empty">Henüz grup yok.</div>`;
@@ -150,7 +150,7 @@ function groupItem(g, i) {
   const s = groupStats(g); const p = pct(s.known, s.total);
   return `<a class="item" href="#group/${encodeURIComponent(g.id)}" data-n="${esc(g.name.toLocaleLowerCase('tr'))}">
     <span class="dot ${TILE_COLORS[i % TILE_COLORS.length]}">${p}%</span>
-    <span class="grow"><b>${esc(g.name)}</b><small>${s.total} kelime · ${s.known} biliyorum · ${s.learned} öğrenildi</small>
+    <span class="grow"><b>${g.fav ? '★ ' : ''}${esc(g.name)}</b><small>${s.total} kelime · ${s.known} biliyorum · ${s.learned} öğrenildi</small>
     <div class="bar" style="margin-top:6px"><i style="width:${p}%"></i></div></span></a>`;
 }
 
@@ -200,57 +200,123 @@ function Study(gidEnc, mode) {
   }
   setTitle(name, back); setTab(gidEnc === 'review' ? 'review' : 'home');
   if (!q.length) { view.innerHTML = `<div class="empty">Bu modda çalışılacak kart yok.<br><br><a class="btn" href="${back}">Geri dön</a></div>`; return; }
-  SES = { q, total: q.length, done: 0, ok: 0, bad: 0, wrongSet: new Set(), back };
+  SES = { q, i: 0, res: new Map(), back, round: 1 };
   renderCard();
 }
+/* Deste: kart kart ilerler. Sola sürükle = Biliyorum, sağa sürükle = Bilmiyorum. Oklarla geri/ileri. */
 function renderCard() {
   const s = SES;
-  if (!s.q.length) return studyDone();
-  const { g, w } = s.q[0];
+  if (s.i >= s.q.length) return studyDone();
+  const item = s.q[s.i]; const { g, w } = item;
   const dir = S.settings.dir;
   const front = dir === 'en' ? w.en : w.tr, backT = dir === 'en' ? w.tr : w.en;
-  const starred = S.star[wkey(g.id, w)];
+  const nK = [...s.res.values()].filter(v => v).length, nU = [...s.res.values()].filter(v => v === false).length;
+  const prev = s.res.get(item);
+  const fav = isFav(g.id, w);
   view.innerHTML = `<div class="study">
     <div class="seg" id="dir"><button data-d="en" class="${dir==='en'?'on':''}">İngilizce → Türkçe</button><button data-d="tr" class="${dir==='tr'?'on':''}">Türkçe → İngilizce</button></div>
-    <div class="prog"><span>${s.done}/${s.total}</span><div class="bar"><i style="width:${pct(s.done, s.total)}%"></i></div><span style="color:var(--green)">${s.ok}</span>·<span style="color:var(--red)">${s.bad}</span></div>
-    <div class="flip" id="card"><div class="inner">
-      <div class="face front"><button class="star" id="star" aria-label="Yıldızla">${starred ? '★' : '☆'}</button><button class="say" id="say1" aria-label="Dinle">${ICON_SAY}</button>
-        <div class="w">${esc(front)}</div>${dir==='en' && w.say ? `<div class="ipa">${esc(w.ipa || '')} · ${esc(w.say)}</div>` : ''}
-        <div class="hint">Türkçesini görmek için dokun</div></div>
-      <div class="face back"><button class="say" id="say2" aria-label="Dinle">${ICON_SAY}</button>
-        <div class="mute small" style="font-weight:800">${esc(front)}</div><div class="t">${esc(backT)}</div>
-        ${w.say ? `<div class="ipa mute">${esc(w.ipa || '')} · okunuş: ${esc(w.say)}</div>` : ''}
-        ${w.ex ? `<div class="ex">${esc(w.ex)}</div>` : ''}<div class="mute small" style="margin-top:12px">${esc(g.name)}</div></div>
-    </div></div>
-    <div class="answer"><button class="btn red" id="no">Bilmiyorum</button><button class="btn green" id="yes">Biliyorum</button></div>
-    <p class="mute small" style="text-align:center;margin:0">İpucu: kartı sola kaydır = bilmiyorum, sağa kaydır = biliyorum</p>
+    <div class="boxes"><div class="box k" id="boxK"><b>${nK}</b><span>Biliyorum</span></div>
+      <div class="cnt"><b>${s.i + 1}</b> / ${s.q.length}${s.round > 1 ? `<small>${s.round}. tur</small>` : ''}</div>
+      <div class="box u" id="boxU"><b>${nU}</b><span>Bilmiyorum</span></div></div>
+    <div class="deck">
+      ${s.i + 2 < s.q.length ? '<div class="ghost-card g2"></div>' : ''}${s.i + 1 < s.q.length ? '<div class="ghost-card g1"></div>' : ''}
+      <div class="flip" id="card"><div class="inner">
+        <div class="face front"><button class="star ${fav ? 'on' : ''}" id="star" aria-label="Favorilere ekle">${fav ? '★' : '☆'}</button><button class="say" id="say1" aria-label="Dinle">${ICON_SAY}</button>
+          ${prev === true ? '<span class="tag k">Biliyorum</span>' : prev === false ? '<span class="tag u">Bilmiyorum</span>' : ''}
+          <div class="w">${esc(front)}</div>${dir==='en' && w.say ? `<div class="ipa">${esc(w.ipa || '')} · ${esc(w.say)}</div>` : ''}
+          <div class="hint">Çevirmek için dokun</div></div>
+        <div class="face bk"><button class="say" id="say2" aria-label="Dinle">${ICON_SAY}</button>
+          <div class="mute small" style="font-weight:800">${esc(front)}</div><div class="t">${esc(backT)}</div>
+          ${w.say ? `<div class="ipa mute">${esc(w.ipa || '')} · okunuş: ${esc(w.say)}</div>` : ''}
+          ${w.ex ? `<div class="ex">${esc(w.ex)}</div>` : ''}<div class="mute small" style="margin-top:12px">${esc(g.name)}</div></div>
+      </div><div class="stamp k">BİLİYORUM</div><div class="stamp u">BİLMİYORUM</div></div>
+    </div>
+    <div class="ctrl">
+      <button class="round-btn" id="prev" aria-label="Önceki kart" ${s.i === 0 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button class="btn green" id="yes">Biliyorum</button>
+      <button class="btn red" id="no">Bilmiyorum</button>
+      <button class="round-btn" id="next" aria-label="Sonraki kart"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+    <p class="mute small" style="text-align:center;margin:0">Kartı <b style="color:var(--green)">sola</b> sürükle: biliyorum · <b style="color:var(--red)">sağa</b> sürükle: bilmiyorum</p>
   </div>`;
   const card = $('#card');
-  card.onclick = e => { if (e.target.closest('button')) return; card.classList.toggle('on'); };
   $('#say1').onclick = $('#say2').onclick = e => { e.stopPropagation(); speak(w.en); };
-  $('#star').onclick = e => { e.stopPropagation(); const k = wkey(g.id, w); if (S.star[k]) delete S.star[k]; else S.star[k] = 1; save(); e.target.textContent = S.star[k] ? '★' : '☆'; };
+  $('#star').onclick = e => { e.stopPropagation(); favPicker(g, w, () => { const f = isFav(g.id, w); const b = $('#star'); if (b) { b.textContent = f ? '★' : '☆'; b.classList.toggle('on', f); } }); };
   $('#dir').onclick = e => { const d = e.target.dataset.d; if (!d) return; S.settings.dir = d; save(); renderCard(); };
   $('#yes').onclick = () => answer(true);
   $('#no').onclick = () => answer(false);
-  let x0 = null;
-  card.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
-  card.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 70) answer(dx > 0); }, { passive: true });
+  $('#prev').onclick = () => { if (s.i > 0) { s.i--; slideIn('l'); } };
+  $('#next').onclick = () => { s.i++; slideIn('r'); };
+  // sürükleme
+  let sx = 0, sy = 0, dx = 0, drag = false, moved = false;
+  const boxK = $('#boxK'), boxU = $('#boxU');
+  card.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; drag = true; moved = false; sx = e.clientX; sy = e.clientY; dx = 0; card.setPointerCapture(e.pointerId); card.style.transition = 'none'; });
+  card.addEventListener('pointermove', e => {
+    if (!drag) return; dx = e.clientX - sx; const dy = e.clientY - sy;
+    if (!moved && Math.abs(dx) < 8) return; if (!moved && Math.abs(dy) > Math.abs(dx)) { drag = false; return; }
+    moved = true;
+    card.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`;
+    const p = Math.min(1, Math.abs(dx) / 110);
+    card.querySelector('.stamp.k').style.opacity = dx < 0 ? p : 0;
+    card.querySelector('.stamp.u').style.opacity = dx > 0 ? p : 0;
+    boxK.classList.toggle('hot', dx < -60); boxU.classList.toggle('hot', dx > 60);
+  });
+  const end = () => {
+    if (!drag) return; drag = false; card.style.transition = '';
+    if (!moved) { card.style.transform = ''; card.classList.toggle('on'); return; }
+    if (Math.abs(dx) > 100) answer(dx < 0);
+    else { card.style.transform = ''; card.querySelectorAll('.stamp').forEach(x => x.style.opacity = 0); boxK.classList.remove('hot'); boxU.classList.remove('hot'); }
+  };
+  card.addEventListener('pointerup', end); card.addEventListener('pointercancel', end);
+  card.addEventListener('keydown', e => { if (e.key === ' ') card.classList.toggle('on'); });
   if (dir === 'en' && S.settings.auto) speak(w.en);
 }
+function slideIn(from) { renderCard(); const c = $('#card'); if (c) { c.classList.add(from === 'l' ? 'in-l' : 'in-r'); } }
 function answer(ok) {
-  const s = SES; const item = s.q.shift(); const card = $('#card');
-  grade(item.g.id, item.w, ok);
-  if (ok) { s.ok++; s.done++; }
-  else { s.bad++; s.wrongSet.add(item); s.q.splice(Math.min(3, s.q.length), 0, item); }
-  if (card) { card.classList.add(ok ? 'swipe-r' : 'swipe-l'); setTimeout(renderCard, 230); } else renderCard();
+  const s = SES; const item = s.q[s.i]; const card = $('#card');
+  grade(item.g.id, item.w, ok); s.res.set(item, ok);
+  const box = $(ok ? '#boxK' : '#boxU'); if (box) { box.classList.add('pop'); }
+  if (card) { card.style.transition = 'transform .3s ease, opacity .3s ease'; card.style.transform = `translateX(${ok ? -130 : 130}%) rotate(${ok ? -18 : 18}deg)`; card.style.opacity = 0; }
+  setTimeout(() => { s.i++; renderCard(); const c = $('#card'); if (c) c.classList.add('in-up'); }, 260);
 }
 function studyDone() {
   const s = SES;
-  view.innerHTML = `<div class="card result"><div class="score">${pct(s.ok, s.ok + s.bad)}%</div>
-    <h2>Tur bitti!</h2><p class="mute">${s.total} kartın hepsini en az bir kez "biliyorum" dedin.<br>${s.bad} kez "bilmiyorum" dedin.</p>
-    ${s.wrongSet.size ? `<h3>Zorlandıkların</h3><table class="words">${[...s.wrongSet].map(x => `<tr class="u"><td>${esc(x.w.en)}</td><td>${esc(x.w.tr)}</td><td></td></tr>`).join('')}</table>` : ''}
-    <div class="row" style="margin-top:16px"><button class="btn" id="again">Yeni tur</button><a class="btn ghost" href="${s.back}">Bitir</a></div></div>`;
+  const items = [...s.res.entries()]; const known = items.filter(([, v]) => v).length; const unk = items.filter(([, v]) => v === false);
+  view.innerHTML = `<div class="card result"><div class="score">${known}/${s.q.length}</div>
+    <h2>${unk.length ? 'Tur bitti!' : 'Hepsini biliyorsun!'}</h2>
+    <div class="boxes" style="margin:12px 0"><div class="box k"><b>${known}</b><span>Biliyorum</span></div><div></div><div class="box u"><b>${unk.length}</b><span>Bilmiyorum</span></div></div>
+    ${unk.length ? `<table class="words">${unk.map(([x]) => `<tr class="u"><td>${esc(x.w.en)}</td><td>${esc(x.w.tr)}</td><td></td></tr>`).join('')}</table>` : ''}
+    <div class="list" style="margin-top:16px">
+      ${unk.length ? `<button class="btn red" id="redo">Bilmediklerimi tekrar çalış (${unk.length})</button>` : ''}
+      <div class="row"><button class="btn" id="again">Yeni tur</button><a class="btn ghost" href="${s.back}">Bitir</a></div></div></div>`;
+  const r = $('#redo'); if (r) r.onclick = () => { SES = { q: shuffle(unk.map(([x]) => x)), i: 0, res: new Map(), back: s.back, round: s.round + 1 }; renderCard(); };
   $('#again').onclick = () => route();
+}
+
+/* ---------- Favori listeleri ---------- */
+function favLists() { return S.custom.filter(g => g.fav); }
+function isFav(gid, w) { const k = (w.src || gid) + '::' + w.en.toLowerCase(); return favLists().some(f => f.words.some(x => (x.src + '::' + x.en.toLowerCase()) === k)); }
+function favPicker(g, w, done) {
+  const src = w.src || g.id; const k = src + '::' + w.en.toLowerCase();
+  const draw = () => {
+    const fl = favLists();
+    $('#sheetFav').innerHTML = `<div class="sheet-box"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="font-size:18px">Favorilere ekle: ${esc(w.en)}</b><button class="btn ghost sm" data-x>Kapat</button></div>
+      <p class="mute small">Kelimeyi bir veya birkaç favori listene ekle. Listelerin "Benim Gruplarım" altında çıkar.</p>
+      <div class="list">${fl.map(f => { const on = f.words.some(x => (x.src + '::' + x.en.toLowerCase()) === k); return `<button class="item fav-it ${on ? 'on' : ''}" data-f="${esc(f.id)}"><span class="dot c4">${on ? '★' : '☆'}</span><span class="grow"><b>${esc(f.name)}</b><small>${f.words.length} kelime</small></span></button>`; }).join('') || '<div class="empty" style="padding:10px">Henüz favori listen yok.</div>'}</div>
+      <div class="row" style="margin-top:12px;flex-wrap:nowrap"><input type="text" id="newFav" placeholder="Yeni liste adı (ör. Zor fiiller)"><button class="btn" id="mkFav" style="flex:none">Oluştur</button></div></div>`;
+  };
+  let sh = $('#sheetFav');
+  if (!sh) { sh = document.createElement('div'); sh.id = 'sheetFav'; sh.className = 'sheet'; document.body.appendChild(sh); }
+  sh.hidden = false; draw();
+  sh.onclick = e => {
+    if (e.target === sh || e.target.closest('[data-x]')) { sh.hidden = true; done && done(); return; }
+    const it = e.target.closest('[data-f]');
+    if (it) { const f = S.custom.find(x => x.id === it.dataset.f); const idx = f.words.findIndex(x => (x.src + '::' + x.en.toLowerCase()) === k);
+      if (idx >= 0) f.words.splice(idx, 1); else { f.words.push({ en: w.en, tr: w.tr, ...(w.ex ? { ex: w.ex } : {}), ...(w.say ? { say: w.say, ipa: w.ipa } : {}), src }); toast('Eklendi: ' + f.name); }
+      save(); draw(); return; }
+    if (e.target.id === 'mkFav') { const n = $('#newFav').value.trim(); if (!n) return toast('Liste adı yaz');
+      const f = { id: 'f-' + Date.now().toString(36), name: n, fav: true, words: [{ en: w.en, tr: w.tr, ...(w.ex ? { ex: w.ex } : {}), src }] }; S.custom.push(f); save(); toast('"' + n + '" oluşturuldu ve kelime eklendi'); draw(); }
+  };
 }
 
 /* ---------- Kelime listesi ---------- */
@@ -400,57 +466,145 @@ function Review() {
     location.hash = 'study/review/' + o.id; };
 }
 
+
+function groupOptions() {
+  const gs = allGroups();
+  const lab = g => (g.fav ? '★ ' : g.set === 'mine' ? 'Benim: ' : g.set === 'quizlet' ? 'Quizlet: ' : g.set === 'set2' ? '2. Set: ' : '') + g.name;
+  const mine = gs.filter(g => g.set === 'mine'), other = gs.filter(g => g.set !== 'mine');
+  return `<option value="__new">+ Yeni liste oluştur</option>` + mine.concat(other).map(g => `<option value="${esc(g.id)}">${esc(lab(g))}</option>`).join('');
+}
+function addWords(gid, items) {
+  const cg = S.custom.find(x => x.id === gid);
+  const g = groupById(gid); const have = new Set(wordsOf(g).map(w => w.en.toLowerCase()));
+  let n = 0;
+  for (const it of items) { if (!it.en || have.has(it.en.toLowerCase())) continue; have.add(it.en.toLowerCase()); (cg ? cg.words : (S.extra[gid] ||= [])).push(it); n++; }
+  S.settings.lastGroup = gid; save(); return n;
+}
+
 /* ---------- Kelime ekle ---------- */
 function AddWord() {
   setTitle('Kelime Ekle'); setTab('add');
-  const gs = allGroups();
-  const opt = gs.map(g => `<option value="${esc(g.id)}">${esc((g.set === 'mine' ? 'Benim: ' : g.set === 'quizlet' ? 'Quizlet: ' : '2. Set: ') + g.name)}</option>`).join('');
-  view.innerHTML = `<div class="card">
+  view.innerHTML = `
+  <div class="card pdfcard"><h2 style="margin-top:0">PDF'ten kelime ekle</h2>
+    <p class="mute small" style="margin-top:0">Kelime listesi olan bir PDF seç. İçindeki "kelime – anlam" satırlarını bulurum, sen işaretleyip istediğin listeye eklersin.</p>
+    <label class="btn" style="margin:0;width:100%">PDF seç<input type="file" id="pdfIn" accept="application/pdf,.pdf" hidden></label>
+    <div id="pdfOut"></div></div>
+  <div class="card">
     <h2 style="margin-top:0">Tek kelime</h2>
     <label for="en">İngilizce</label><input type="text" id="en" autocapitalize="none" placeholder="ör. take care of">
     <label for="tr">Türkçe anlamı</label><input type="text" id="tr" placeholder="ör. ilgilenmek, bakmak">
     <label for="ex">Örnek cümle (isteğe bağlı)</label><input type="text" id="ex" placeholder="ör. She takes care of her mother.">
-    <label for="grp">Hangi gruba?</label><select id="grp"><option value="__new">+ Yeni grup oluştur</option>${opt}</select>
-    <div id="newwrap"><label for="ng">Yeni grup adı</label><input type="text" id="ng" placeholder="ör. Servis kelimeleri"></div>
+    <label for="grp">Hangi listeye?</label><select id="grp">${groupOptions()}</select>
+    <div id="newwrap"><label for="ng">Yeni liste adı</label><input type="text" id="ng" placeholder="ör. Servis kelimeleri"></div>
     <div class="row" style="margin-top:14px"><button class="btn" id="save">Kaydet</button></div></div>
   <div class="card"><h2 style="margin-top:0">Toplu ekle</h2>
-    <p class="mute small" style="margin-top:0">Her satıra bir kelime yaz: <b>kelime - anlamı</b> (tire, iki nokta veya sekme ile ayır). Yukarıda seçtiğin gruba eklenir.</p>
+    <p class="mute small" style="margin-top:0">Her satıra bir kelime yaz: <b>kelime - anlamı</b> (tire, iki nokta veya sekme ile ayır). Yukarıda seçtiğin listeye eklenir.</p>
     <textarea id="bulk" placeholder="apple - elma&#10;run out of - tükenmek&#10;improve: geliştirmek"></textarea>
     <div class="row" style="margin-top:12px"><button class="btn" id="bsave">Hepsini ekle</button></div></div>
-  ${S.custom.length ? `<h3>Benim gruplarım</h3><div class="list">${S.custom.map((g, i) => groupItem({ ...g, set:'mine' }, i)).join('')}</div>` : ''}`;
+  ${S.custom.length ? `<h3>Benim listelerim</h3><div class="list">${S.custom.map((g, i) => groupItem({ ...g, set:'mine' }, i)).join('')}</div>` : ''}`;
   if (PENDING_ADD) { $('#en').value = PENDING_ADD.en; $('#tr').value = PENDING_ADD.tr; PENDING_ADD = null; }
   const sel = $('#grp'), nw = $('#newwrap');
-  const last = S.settings.lastGroup; if (last && gs.some(g => g.id === last)) sel.value = last;
+  const last = S.settings.lastGroup; if (last && groupById(last)) sel.value = last;
   const sync = () => nw.hidden = sel.value !== '__new'; sel.onchange = sync; sync();
-  const target = () => {
-    if (sel.value !== '__new') return sel.value;
-    const name = $('#ng').value.trim(); if (!name) { toast('Yeni grup için bir ad yaz'); return null; }
-    let g = S.custom.find(x => x.name.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'));
+  const target = (selEl = sel, nameEl = $('#ng')) => {
+    if (selEl.value !== '__new') return selEl.value;
+    const name = nameEl.value.trim(); if (!name) { toast('Yeni liste için bir ad yaz'); return null; }
+    let g = S.custom.find(x => !x.fav && x.name.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'));
     if (!g) { g = { id: 'm-' + Date.now().toString(36), name, words: [] }; S.custom.push(g); }
     return g.id;
-  };
-  const addTo = (gid, items) => {
-    const cg = S.custom.find(x => x.id === gid);
-    const g = groupById(gid); const have = new Set(wordsOf(g).map(w => w.en.toLowerCase()));
-    let n = 0;
-    for (const it of items) { if (!it.en || have.has(it.en.toLowerCase())) continue; have.add(it.en.toLowerCase()); (cg ? cg.words : (S.extra[gid] ||= [])).push(it); n++; }
-    S.settings.lastGroup = gid; save(); return n;
   };
   $('#save').onclick = () => {
     const en = $('#en').value.trim(), tr = $('#tr').value.trim(), ex = $('#ex').value.trim();
     if (!en || !tr) return toast('İngilizce ve Türkçe alanlarını doldur');
     const gid = target(); if (!gid) return;
-    const n = addTo(gid, [{ en, tr, ...(ex ? { ex } : {}) }]);
-    toast(n ? `"${en}" eklendi: ${groupById(gid).name}` : 'Bu kelime o grupta zaten var');
+    const n = addWords(gid, [{ en, tr, ...(ex ? { ex } : {}) }]);
+    toast(n ? `"${en}" eklendi: ${groupById(gid).name}` : 'Bu kelime o listede zaten var');
     AddWord(); $('#en').focus();
   };
   $('#bsave').onclick = () => {
-    const items = $('#bulk').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
-      const m = l.split(/\s*(?:\t| - | – | — |:|=)\s*/); return m.length >= 2 ? { en: m[0].trim(), tr: m.slice(1).join(', ').trim() } : null; }).filter(Boolean);
+    const items = $('#bulk').value.split('\n').map(l => splitPair(l.trim())).filter(Boolean);
     if (!items.length) return toast('Satırları "kelime - anlamı" şeklinde yaz');
     const gid = target(); if (!gid) return;
-    const n = addTo(gid, items); toast(`${n} kelime eklendi: ${groupById(gid).name}`); AddWord();
+    const n = addWords(gid, items); toast(`${n} kelime eklendi: ${groupById(gid).name}`); AddWord();
   };
+  $('#pdfIn').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const out = $('#pdfOut'); out.innerHTML = '<p class="mute">PDF okunuyor…</p>';
+    let pairs;
+    try { pairs = await pdfPairs(f, (p, n) => out.innerHTML = `<p class="mute">PDF okunuyor… sayfa ${p}/${n}</p>`); }
+    catch (err) { out.innerHTML = '<div class="note" style="margin-top:12px">PDF okunamadı. İnternet bağlantını kontrol et ya da PDF\'i bana gönder.</div>'; return; }
+    if (!pairs.length) { out.innerHTML = '<div class="note" style="margin-top:12px">Bu PDF\'te okunabilir yazı bulamadım (büyük ihtimalle resim olarak kaydedilmiş). Bana gönderirsen ben ekleyebilirim.</div>'; return; }
+    const base = f.name.replace(/\.pdf$/i, '');
+    out.innerHTML = `<p style="margin:12px 0 6px"><b>${pairs.length} kelime bulundu.</b> <span class="mute small">Eklemek istemediklerinin işaretini kaldır.</span></p>
+      <div class="row" style="margin-bottom:8px"><button class="btn ghost sm" id="pAll">Hepsini seç</button><button class="btn ghost sm" id="pNone">Hiçbirini seçme</button></div>
+      <div class="pdflist">${pairs.map((p, i) => `<label class="pchk"><input type="checkbox" data-i="${i}" checked><span><b>${esc(p.en)}</b> ${p.tr ? esc(p.tr) : '<em class="mute">(anlamı yok, internetten bulunacak)</em>'}</span></label>`).join('')}</div>
+      <label for="pGrp">Hangi listeye?</label><select id="pGrp">${groupOptions()}</select>
+      <input type="text" id="pNew" placeholder="Yeni liste adı" value="${esc(base)}" style="margin-top:8px">
+      <button class="btn" id="pAdd" style="width:100%;margin-top:12px">Seçilenleri ekle</button>`;
+    const ps = $('#pGrp'); const syncP = () => $('#pNew').hidden = ps.value !== '__new'; ps.onchange = syncP; syncP();
+    $('#pAll').onclick = () => out.querySelectorAll('.pchk input').forEach(c => c.checked = true);
+    $('#pNone').onclick = () => out.querySelectorAll('.pchk input').forEach(c => c.checked = false);
+    $('#pAdd').onclick = async () => {
+      const chosen = [...out.querySelectorAll('.pchk input:checked')].map(c => ({ ...pairs[+c.dataset.i] }));
+      if (!chosen.length) return toast('En az bir kelime seç');
+      const gid = target(ps, $('#pNew')); if (!gid) return;
+      const miss = chosen.filter(p => !p.tr);
+      if (miss.length) {
+        $('#pAdd').disabled = true;
+        for (let k = 0; k < miss.length && k < 80; k++) { $('#pAdd').textContent = `Anlamlar bulunuyor… ${k + 1}/${Math.min(miss.length, 80)}`; miss[k].tr = await netTranslate(miss[k].en) || ''; }
+      }
+      const n = addWords(gid, chosen.filter(p => p.tr)); toast(`${n} kelime eklendi: ${groupById(gid).name}`);
+      location.hash = 'group/' + encodeURIComponent(gid);
+    };
+  };
+}
+function splitPair(l) {
+  if (!l) return null;
+  l = l.replace(/^[\s✅•\-–*]*\d*[.)]?\s*/, '');
+  const m = l.split(/\s*(?:\t| - | – | — |→|:|=)\s*/).filter(Boolean);
+  if (m.length >= 2) return { en: m[0].trim(), tr: m.slice(1).filter(x => !/^\/.*\/$/.test(x)).join(', ').trim() };
+  return null;
+}
+async function netTranslate(q) {
+  try { const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(q)}&langpair=en|tr`); const d = await r.json(); const t = d.responseData && d.responseData.translatedText; return t && !/MYMEMORY/i.test(t) ? t : ''; } catch { return ''; }
+}
+let pdfjsP = null;
+function loadPdfjs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  return pdfjsP ||= new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'lib/pdf.min.js';
+    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js'; res(window.pdfjsLib); }; sc.onerror = rej; document.head.appendChild(sc); });
+}
+async function pdfPairs(file, prog) {
+  const lib = await loadPdfjs();
+  const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const out = [], seen = new Set();
+  const isTr = t => /[çğıöşüÇĞİÖŞÜ]/.test(t);
+  for (let p = 1; p <= pdf.numPages; p++) {
+    prog && prog(p, pdf.numPages);
+    const page = await pdf.getPage(p); const tc = await page.getTextContent();
+    const items = tc.items.filter(it => it.str.trim()).map(it => ({ s: it.str.trim(), x: it.transform[4], y: it.transform[5], w: it.width }));
+    // satırlara grupla
+    items.sort((a, b) => b.y - a.y || a.x - b.x);
+    const lines = [];
+    for (const it of items) { const L = lines.find(l => Math.abs(l.y - it.y) < 3); if (L) L.items.push(it); else lines.push({ y: it.y, items: [it] }); }
+    for (const L of lines) {
+      L.items.sort((a, b) => a.x - b.x);
+      // parçalara böl (büyük boşluklar)
+      const segs = []; let cur = null;
+      for (const it of L.items) { if (cur && it.x - (cur.x2) < 12) { cur.s += ' ' + it.s; cur.x2 = it.x + it.w; } else { cur = { s: it.s, x2: it.x + it.w }; segs.push(cur); } }
+      const text = segs.map(s => s.s).join('\t');
+      // önce ayraçlı satırları dene (bir satırda iki sütun olabilir: numaraya göre böl)
+      const chunks = text.split(/\t(?=\d+[.)]\s*\S)/);
+      for (let c of chunks) {
+        let pr = splitPair(c.replace(/\t/g, ' \t '));
+        if (pr) { pr.en = pr.en.replace(/\s+/g, ' '); pr.tr = pr.tr.replace(/\s+/g, ' ');
+          if (!/[a-z]/i.test(pr.en) || pr.en.length > 60 || pr.tr.length > 120) continue;
+          if (isTr(pr.en) && !isTr(pr.tr)) [pr.en, pr.tr] = [pr.tr, pr.en];
+          const k = pr.en.toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(pr); }
+      }
+    }
+  }
+  return out;
 }
 
 /* ---------- Rapor ---------- */
@@ -537,8 +691,16 @@ function doTranslate() {
       const en = trDir === 'en' ? q : t, tr = trDir === 'en' ? t : q;
       box.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div><div class="big">${esc(t)}</div>${alts.length ? `<div class="mute small">Diğer: ${alts.map(esc).join(', ')}</div>` : ''}</div>
         <button class="btn ghost sm" data-say="${esc(en)}">${ICON_SAY.replace('<svg', '<svg width="20" height="20" style="fill:none;stroke:currentColor;stroke-width:2.2"')}</button></div>
-        <button class="btn sm" id="trAdd" style="margin-top:10px;width:100%">Bu kelimeyi gruba ekle</button>`;
-      $('#trAdd').onclick = () => { $('#sheet').hidden = true; PENDING_ADD = { en, tr }; if (location.hash === '#add') AddWord(); else location.hash = 'add'; };
+        <label for="trGrp" style="margin-top:12px">Listeme ekle</label>
+        <div class="row" style="flex-wrap:nowrap"><select id="trGrp">${groupOptions()}</select><button class="btn sm" id="trAdd" style="flex:none">Ekle</button></div>
+        <input type="text" id="trNew" placeholder="Yeni liste adı" style="margin-top:8px" hidden>`;
+      const sel = $('#trGrp'); const last = S.settings.lastGroup; if (last && groupById(last)) sel.value = last;
+      const syncN = () => $('#trNew').hidden = sel.value !== '__new'; sel.onchange = syncN; syncN();
+      $('#trAdd').onclick = () => {
+        let gid = sel.value;
+        if (gid === '__new') { const n = $('#trNew').value.trim(); if (!n) return toast('Yeni liste adı yaz'); const g = { id: 'm-' + Date.now().toString(36), name: n, words: [] }; S.custom.push(g); gid = g.id; }
+        const n = addWords(gid, [{ en, tr }]); toast(n ? `"${en}" eklendi: ${groupById(gid).name}` : 'Bu kelime o listede zaten var');
+      };
     } catch { if (id === trReq && $('#trNet')) $('#trNet').innerHTML = '<span class="mute small">Çeviri servisine ulaşılamadı. Google Translate butonunu kullanabilirsin.</span>'; }
   }, 450);
 }
