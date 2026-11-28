@@ -22,11 +22,11 @@ const today = () => { const d = new Date(); return d.getFullYear() + '-' + Strin
 const bump = (k, n = 1) => { const d = S.days[today()] ||= {}; d[k] = (d[k] || 0) + n; save(); streak(); };
 
 /* ---------- veri ---------- */
-let VOCAB = [], LESSONS = [], QUIZ = {}, DOCS = [];
+let VOCAB = [], LESSONS = [], QUIZ = {}, DOCS = [], SHADOW = [];
 const SETS = {
   set1: { name:'1-İngilizce Eğitim Seti', sub:'A1–C2 görselli dersler', color:'c1' },
   set2: { name:'2-İngilizce Eğitim Seti', sub:'Kelime listeleri, konuşma', color:'c2' },
-  quizlet: { name:'Quizlet Voc.', sub:'Konulara göre kelime grupları', color:'c3' },
+  quizlet: { name:'4-Quizlet Voc.', sub:'Konulara göre kelime grupları', color:'c3' },
   hayat: { name:'3-Hayat Kimya', sub:'İş dokümanları ve iş İngilizcesi', color:'c5' },
   mine: { name:'Benim Gruplarım', sub:'Kendi eklediğin kelimeler', color:'c4' },
 };
@@ -76,9 +76,10 @@ function grade(gid, w, ok) {
 }
 
 /* ---------- yönlendirme ---------- */
+const TEACHER_URL = 'https://claude.ai/artifact/8qHd2Ja1tpJXDdQxeSCabL';
 const routes = {
   home: Home, set: SetView, level: LevelView, page: PageView, group: GroupView, study: Study,
-  list: WordList, quiz: GrammarQuiz, vquiz: VocabQuiz, review: Review, add: AddWord, report: Report, about: About, doc: DocReader,
+  list: WordList, quiz: GrammarQuiz, vquiz: VocabQuiz, review: Review, add: AddWord, report: Report, about: About, doc: DocReader, folder: FolderView, shadow: ShadowView, puzzle: Puzzle, puzzles: PuzzleHome,
 };
 function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'home';
@@ -114,9 +115,11 @@ function Home() {
   html += `<div class="grid" style="margin-bottom:12px">
     <a class="tile big c1" href="#set/set1"><b>1-İngilizce Eğitim Seti</b><span>A1–C2 görselli dersler + quiz</span></a>
     <a class="tile big c2" href="#set/set2"><b>2-İngilizce Eğitim Seti</b><span>1000 kelime · konuşma</span></a>
-    <a class="tile big c3" href="#set/quizlet"><b>Quizlet Voc.</b><span>${VOCAB.filter(g=>g.set==='quizlet').length} kelime grubu</span></a>
     <a class="tile big c5" href="#set/hayat"><b>3-Hayat Kimya</b><span>İş dokümanları · iş kelimeleri</span></a>
+    <a class="tile big c3" href="#set/quizlet"><b>4-Quizlet Voc.</b><span>${VOCAB.filter(g=>g.set==='quizlet').length} kelime grubu</span></a>
     <a class="tile big c4" href="#set/mine"><b>Benim Gruplarım</b><span>${S.custom.length} grup</span></a>
+    <a class="tile big" href="#puzzles" style="background:linear-gradient(135deg,#ff9f1c,#ff4f8b)"><b>🧩 Bulmaca</b><span>Kelime gruplarıyla çapraz bulmaca</span></a>
+    <a class="tile big" href="${TEACHER_URL}" target="_blank" rel="noopener" style="grid-column:1/-1;background:linear-gradient(135deg,#0f9b8e,#3a7bd5)"><b>🎓 Öğretmen</b><span>50 yıllık C2 öğretmenine danış, soru sor, yol haritası al</span></a>
   </div>
   <a class="card" href="#review" style="display:flex;align-items:center;gap:14px;text-decoration:none">
     <div class="ring" style="--p:${Math.min(100, pct(t.cards||0, 50))};width:74px;height:74px"><div style="width:54px;height:54px;font-size:16px">${t.cards||0}</div></div>
@@ -137,9 +140,9 @@ function SetView(id) {
     }
     html += `</div><h3>Bu setin kelimeleri</h3><p class="mute small">A1 ve A2'deki kelime sayfaları (renkler, aile, meslekler…) Quizlet Voc. içindeki aynı konulu gruplarla çalışılabilir. Seviyelere özel kelime listeleri sonraki sürümde eklenecek.</p>`;
   } else {
-    const gs = allGroups().filter(g => g.set === id);
+    if (id === 'set2') { view.innerHTML = set2Html(); return; }
+    const gs = allGroups().filter(g => g.set === id); if (id === 'quizlet') gs.sort((a, b) => a.name.localeCompare(b.name, 'tr', { numeric: true }));
     if (id === 'hayat') html += hayatDocsHtml() + `<h3>İş kelimeleri</h3><p class="mute small" style="margin-top:0">Dokümanlardan çıkarılan teknik kelimeler. Kart kart çalış, örnek cümleler dokümanlardan.</p>`;
-    if (id === 'set2') html += `<p class="mute" style="margin-top:0">"Türkçe Okunuşlarıyla ve Anlamlarıyla 1000 Kelime" listesi türlerine göre gruplandı. Kartlarda okunuşu da görürsün.</p>`;
     if (id === 'mine') html += `<p class="mute" style="margin-top:0">Kendi gruplarını <a href="#add">Kelime Ekle</a> sekmesinden oluşturabilirsin. Kart çalışırken ☆ yıldıza basarak favori listeleri (★) de oluşturabilirsin.</p>`;
     html += `<input type="search" class="search" id="q" placeholder="Grup ara…">`;
     html += `<div class="list" id="gl">` + gs.map((g, i) => groupItem(g, i)).join('') + `</div>`;
@@ -160,7 +163,8 @@ function groupItem(g, i) {
 /* ---------- Grup ---------- */
 function GroupView(gidEnc) {
   const g = groupById(decodeURIComponent(gidEnc)); if (!g) return Home();
-  setTitle(g.name, '#set/' + g.set); setTab('home');
+  const gdoc = g.doc && DOCS.find(d => d.id === g.doc);
+  setTitle(g.name, gdoc ? '#folder/' + gdoc.fk : g.set === 'set2' ? '#folder/k1000' : g.set === 'hayat' ? '#set/hayat' : '#set/' + g.set); setTab('home');
   const s = groupStats(g); const ws = wordsOf(g);
   const unknown = ws.filter(w => { const x = st(g.id, w); return x && !isKnown(x); }).length;
   const unseen = s.total - s.seen;
@@ -173,8 +177,133 @@ function GroupView(gidEnc) {
     <a class="btn" href="#study/${gidEnc}/smart">Çalış (akıllı sıra, ${Math.min(SESSION, s.total)} kart)</a>
     <div class="row"><a class="btn red" href="#study/${gidEnc}/unknown">Bilmediklerim (${unknown})</a><a class="btn green" href="#study/${gidEnc}/known">Bildiklerimi tekrar</a></div>
     <div class="row"><a class="btn ghost" href="#study/${gidEnc}/all">Tümü (karışık)</a><a class="btn ghost" href="#vquiz/${gidEnc}">Mini quiz</a></div>
+    <a class="btn" style="background:linear-gradient(135deg,#ff9f1c,#ff4f8b)" href="#puzzle/${gidEnc}">🧩 Bulmaca çöz</a>
     <a class="btn ghost" href="#list/${gidEnc}">Kelime listesinin tamamı</a>
+    ${gdoc ? `<a class="btn ghost" href="#doc/${gdoc.id}">📄 PDF'in aslını aç (${gdoc.pages} sayfa)</a>` : ''}
   </div>`;
+}
+
+
+/* ---------- Bulmaca (çapraz bulmaca) ---------- */
+const puzKey = s => s.toLocaleUpperCase('en').replace(/[^A-Z]/g, '');
+function puzWords(g) {
+  const seen = new Set(), out = [];
+  for (const w of wordsOf(g)) {
+    if (!w.tr || /\s/.test(w.en.trim().replace(/^to\s+/i, ''))) continue;
+    const a = puzKey(w.en.trim().replace(/^to\s+/i, '')); if (a.length < 3 || a.length > 11 || seen.has(a)) continue;
+    seen.add(a); const x = st(g.id, w); out.push({ a, w, pr: !x ? 1 : isKnown(x) ? 0 : 2 });
+  }
+  return out;
+}
+function buildCross(cands, want = 10) {
+  let best = null;
+  for (let t = 0; t < 25; t++) {
+    const pool = shuffle(cands.slice()).sort((x, y) => (y.pr - x.pr) || 0).slice(0, 40).sort((x, y) => y.a.length - x.a.length + (Math.random() - .5) * 3);
+    const grid = new Map(), placed = [];
+    const at = (r, c) => grid.get(r + ',' + c);
+    const fits = (a, r, c, d) => {
+      const dr = d ? 1 : 0, dc = d ? 0 : 1; let cross = 0;
+      if (at(r - dr, c - dc) || at(r + dr * a.length, c + dc * a.length)) return -1;
+      for (let i = 0; i < a.length; i++) {
+        const rr = r + dr * i, cc = c + dc * i, ch = at(rr, cc);
+        if (ch) { if (ch !== a[i]) return -1; cross++; }
+        else if (at(rr + dc, cc + dr) || at(rr - dc, cc - dr)) return -1;
+      }
+      return cross;
+    };
+    const put = (it, r, c, d) => { for (let i = 0; i < it.a.length; i++) grid.set((r + (d ? i : 0)) + ',' + (c + (d ? 0 : i)), it.a[i]); placed.push({ ...it, r, c, d }); };
+    put(pool[0], 0, 0, 0);
+    for (const it of pool.slice(1)) {
+      if (placed.length >= want) break;
+      let opt = null;
+      for (const p of placed) for (let i = 0; i < p.a.length; i++) for (let k = 0; k < it.a.length; k++) {
+        if (p.a[i] !== it.a[k]) continue;
+        const d = p.d ? 0 : 1, pr = p.r + (p.d ? i : 0), pc = p.c + (p.d ? 0 : i);
+        const r = pr - (d ? k : 0), c = pc - (d ? 0 : k), x = fits(it.a, r, c, d);
+        if (x > 0 && (!opt || x > opt.x || (x === opt.x && Math.random() < .3))) opt = { r, c, d, x };
+      }
+      if (opt) put(it, opt.r, opt.c, opt.d);
+    }
+    let r0 = 1e9, c0 = 1e9, r1 = -1e9, c1 = -1e9;
+    for (const k of grid.keys()) { const [r, c] = k.split(',').map(Number); r0 = Math.min(r0, r); c0 = Math.min(c0, c); r1 = Math.max(r1, r); c1 = Math.max(c1, c); }
+    const H = r1 - r0 + 1, W = c1 - c0 + 1, score = placed.length * 100 - Math.max(H, W) * 3 - (W > 13 ? 200 : 0);
+    if (!best || score > best.score) best = { score, H, W, placed: placed.map(p => ({ ...p, r: p.r - r0, c: p.c - c0 })) };
+  }
+  // numaralandır
+  const starts = new Map(); let n = 0;
+  best.placed.sort((a, b) => a.r - b.r || a.c - b.c).forEach(p => { const k = p.r + ',' + p.c; if (!starts.has(k)) starts.set(k, ++n); p.n = starts.get(k); });
+  return best;
+}
+function PuzzleHome() {
+  setTitle('Bulmaca', '#home'); setTab('home');
+  const sets = [['set2', '2-İngilizce Eğitim Seti'], ['hayat', '3-Hayat Kimya'], ['quizlet', '4-Quizlet Voc.'], ['pdfcards', 'PDF kelime listeleri'], ['mine', 'Benim Gruplarım']];
+  const all = allGroups();
+  view.innerHTML = `<div class="card"><b>🧩 Kelime bulmacası</b><p class="mute small" style="margin:6px 0 0">Bir kelime grubu seç. İpuçları Türkçe, sen İngilizcesini yazıyorsun. Bilmediğin ve yeni kelimeler öncelikli gelir.</p></div>` +
+    sets.map(([k, nm]) => { const gs = all.filter(g => (g.set || 'mine') === k && puzWords(g).length >= 6); if (!gs.length) return '';
+      return `<h3 class="sec">${esc(nm)}</h3><div class="list">${gs.map(g => `<a class="item" href="#puzzle/${encodeURIComponent(g.id)}"><span>🧩</span><div><b>${esc(g.name)}</b><div class="mute small">${puzWords(g).length} kelime</div></div></a>`).join('')}</div>`; }).join('');
+}
+function Puzzle(gidEnc) {
+  const g = groupById(decodeURIComponent(gidEnc)); if (!g) return Home();
+  setTitle('🧩 ' + g.name, '#group/' + gidEnc); setTab('home');
+  const cands = puzWords(g);
+  if (cands.length < 4) { view.innerHTML = '<div class="empty">Bu grupta bulmaca için yeterli tek kelime yok.</div>'; return; }
+  const P = buildCross(cands, Math.min(12, cands.length));
+  const cell = Math.max(22, Math.min(40, Math.floor((Math.min(innerWidth, 560) - 40 - 2 * (P.W - 1)) / P.W)));
+  const cells = new Map(); P.placed.forEach((p, wi) => { for (let i = 0; i < p.a.length; i++) { const k = (p.r + (p.d ? i : 0)) + ',' + (p.c + (p.d ? 0 : i)); const o = cells.get(k) || { a: p.a[i], ws: [] }; o.ws.push(wi); cells.set(k, o); } });
+  let html = `<div class="puz-clue" id="pzClue">Bir kareye ya da ipucuna dokun</div><div class="puz-wrap"><div class="puz" style="grid-template-columns:repeat(${P.W},${cell}px);grid-auto-rows:${cell}px;font-size:${Math.round(cell * .55)}px">`;
+  for (let r = 0; r < P.H; r++) for (let c = 0; c < P.W; c++) {
+    const o = cells.get(r + ',' + c); if (!o) { html += '<i></i>'; continue; }
+    const num = P.placed.find(p => p.r === r && p.c === c);
+    html += `<label class="pc" data-k="${r},${c}">${num ? `<sup>${num.n}</sup>` : ''}<input maxlength="1" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" data-k="${r},${c}"></label>`;
+  }
+  html += `</div></div><div class="row" style="margin:12px 0"><button class="btn ghost" id="pzHint">💡 İpucu</button><button class="btn ghost" id="pzCheck">✔ Kontrol</button><button class="btn ghost" id="pzNew">🔄 Yeni</button></div>`;
+  const list = d => P.placed.map((p, i) => [p, i]).filter(([p]) => p.d === d).map(([p, i]) => `<div class="pzc" data-w="${i}"><b>${p.n}.</b> ${esc(p.w.tr)} <span class="mute small">(${p.a.length})</span></div>`).join('');
+  html += `<div class="card"><h3 class="sec" style="margin-top:0">➡ Soldan sağa</h3>${list(0)}<h3 class="sec">⬇ Yukarıdan aşağı</h3>${list(1)}</div>`;
+  view.innerHTML = html;
+  let cur = 0, done = false;
+  const inp = k => view.querySelector(`input[data-k="${k}"]`);
+  const keyOf = (p, i) => (p.r + (p.d ? i : 0)) + ',' + (p.c + (p.d ? 0 : i));
+  const sel = (wi, focusIdx) => {
+    cur = wi; const p = P.placed[wi];
+    view.querySelectorAll('.pc').forEach(e => e.classList.remove('hl'));
+    view.querySelectorAll('.pzc').forEach(e => e.classList.toggle('on', +e.dataset.w === wi));
+    for (let i = 0; i < p.a.length; i++) inp(keyOf(p, i)).parentNode.classList.add('hl');
+    $('#pzClue').innerHTML = `<b>${p.n} ${p.d ? '⬇' : '➡'}</b> ${esc(p.w.tr)} <span class="mute">(${p.a.length} harf)</span>`;
+    if (focusIdx != null) { let i = focusIdx; if (i < 0) { i = 0; while (i < p.a.length - 1 && inp(keyOf(p, i)).value) i++; } inp(keyOf(p, i)).focus(); }
+  };
+  const finish = () => {
+    for (const [k, o] of cells) if ((inp(k).value || '').toUpperCase() !== o.a) return false;
+    done = true; view.querySelectorAll('.pc').forEach(e => e.classList.add('ok'));
+    S.puz = (S.puz || 0) + 1; save();
+    $('#pzClue').innerHTML = '🎉 <b>Tebrikler! Bulmacayı çözdün.</b>';
+    toast('🎉 Harika! ' + P.placed.length + ' kelime');
+    return true;
+  };
+  view.querySelector('.puz').addEventListener('focusin', e => {
+    const k = e.target.dataset.k; if (!k) return; const o = cells.get(k);
+    if (!o.ws.includes(cur)) sel(o.ws[0]); else sel(cur);
+  });
+  view.querySelector('.puz').addEventListener('click', e => {
+    const k = e.target.dataset && e.target.dataset.k; if (!k) return; const o = cells.get(k);
+    if (o.ws.length > 1 && o.ws.includes(cur) && document.activeElement === e.target && e.detail) sel(o.ws.find(x => x !== cur));
+  });
+  view.querySelector('.puz').addEventListener('input', e => {
+    const t = e.target; t.value = (t.value || '').slice(-1).toUpperCase().replace(/[^A-Z]/g, ''); t.parentNode.classList.remove('bad', 'ok');
+    if (!t.value) return; const p = P.placed[cur]; const idx = [...Array(p.a.length).keys()].find(i => keyOf(p, i) === t.dataset.k);
+    if (idx != null && idx < p.a.length - 1) inp(keyOf(p, idx + 1)).focus();
+    else { const nx = P.placed.findIndex((q, i) => i !== cur && [...Array(q.a.length).keys()].some(i2 => !inp(keyOf(q, i2)).value)); if (!finish() && nx >= 0 && idx === p.a.length - 1) sel(nx, -1); }
+    if (!done) { let full = true; for (const k of cells.keys()) if (!inp(k).value) { full = false; break; } if (full) finish() || toast('Bazı harfler yanlış, Kontrol et ile bak'); }
+  });
+  view.querySelector('.puz').addEventListener('keydown', e => {
+    if (e.key !== 'Backspace' || e.target.value) return; const p = P.placed[cur];
+    const idx = [...Array(p.a.length).keys()].find(i => keyOf(p, i) === e.target.dataset.k);
+    if (idx > 0) { e.preventDefault(); const pv = inp(keyOf(p, idx - 1)); pv.value = ''; pv.focus(); }
+  });
+  view.querySelectorAll('.pzc').forEach(e => e.onclick = () => { sel(+e.dataset.w, -1); });
+  $('#pzHint').onclick = () => { const p = P.placed[cur]; for (let i = 0; i < p.a.length; i++) { const x = inp(keyOf(p, i)); if (x.value !== p.a[i]) { x.value = p.a[i]; x.parentNode.classList.add('hint'); x.focus(); break; } } finish(); };
+  $('#pzCheck').onclick = () => { let bad = 0; for (const [k, o] of cells) { const x = inp(k); if (!x.value) continue; const ok = x.value === o.a; x.parentNode.classList.toggle('bad', !ok); x.parentNode.classList.toggle('ok', ok); if (!ok) bad++; } toast(bad ? `${bad} harf yanlış` : 'Şimdiye kadar hepsi doğru 👍'); };
+  $('#pzNew').onclick = () => Puzzle(gidEnc);
+  sel(0);
 }
 
 /* ---------- Kart çalışması ---------- */
@@ -207,12 +336,25 @@ function Study(gidEnc, mode) {
   renderCard();
 }
 /* Deste: kart kart ilerler. Sola sürükle = Biliyorum, sağa sürükle = Bilmiyorum. Oklarla geri/ileri. */
+function hiWord(s, word) {
+  const h = word.toLowerCase().replace(/^(to|a|an|the)\s+/, '').split(/[\s,;/(]+/)[0].replace(/[^a-z'-]/g, '');
+  const e = esc(s); if (h.length < 2) return e;
+  const stem = h.length > 4 ? h.replace(/(e|y|ing|ed|es|s)$/, '') : h;
+  return e.replace(new RegExp(`\\b(${stem.replace(/[-']/g, '.')}[a-z]*)`, 'i'), '<b>$1</b>');
+}
 function renderCard() {
   const s = SES;
   if (s.i >= s.q.length) return studyDone();
   const item = s.q[s.i]; const { g, w } = item;
   const dir = S.settings.dir;
-  const front = dir === 'en' ? w.en : w.tr, backT = dir === 'en' ? w.tr : w.en;
+  if (!w.tr && S.trc && S.trc[w.en.toLowerCase()]) w.tr = S.trc[w.en.toLowerCase()];
+  if (!w.tr && !w._tq && navigator.onLine) { w._tq = 1; netTranslate(w.en).then(t => { if (!t) return; w.tr = t; (S.trc ||= {})[w.en.toLowerCase()] = t; save(); if (SES === s && s.q[s.i] === item) renderCard(); }); }
+  let EX = exLocal(w); const sent = !EX && isSentence(w.en);
+  if (!sent && (!EX || !EX[1]) && !w._eq && navigator.onLine) { w._eq = 1; netExample(w).then(r => { if (r && SES === s && s.q[s.i] === item) renderCard(); }); }
+  const exEn = EX && EX[0], exTr = EX && EX[1];
+  const exFront = dir === 'en' ? (exEn ? `<div class="exf tw">${hiWord(exEn, w.en)}</div>` : '') : (exTr ? `<div class="exf trs">${esc(exTr)}</div>` : '');
+  const exBack = exEn ? `<div class="exb"><div class="exen tw">${hiWord(exEn, w.en)}</div>${exTr ? `<div class="extr">${esc(exTr)}</div>` : navigator.onLine ? '<div class="extr mute">Cümlenin Türkçesi aranıyor…</div>' : ''}</div>` : (!sent && navigator.onLine ? '<div class="exb mute small">Örnek cümle aranıyor…</div>' : '');
+  const front = dir === 'en' ? w.en : (w.tr || w.en), backT = dir === 'en' ? (w.tr || 'Anlamı aranıyor… (internet gerekir)') : w.en;
   const nK = [...s.res.values()].filter(v => v).length, nU = [...s.res.values()].filter(v => v === false).length;
   const prev = s.res.get(item);
   const fav = isFav(g.id, w);
@@ -227,11 +369,11 @@ function renderCard() {
         <div class="face front"><button class="star ${fav ? 'on' : ''}" id="star" aria-label="Favorilere ekle">${fav ? '★' : '☆'}</button><button class="say" id="say1" aria-label="Dinle">${ICON_SAY}</button>
           ${prev === true ? '<span class="tag k">Biliyorum</span>' : prev === false ? '<span class="tag u">Bilmiyorum</span>' : ''}
           <div class="w">${esc(front)}</div>${dir==='en' && w.say ? `<div class="ipa">${esc(w.ipa || '')} · ${esc(w.say)}</div>` : ''}
-          <div class="hint">Çevirmek için dokun</div></div>
+          ${exFront}<div class="hint">Çevirmek için dokun</div></div>
         <div class="face bk"><button class="say" id="say2" aria-label="Dinle">${ICON_SAY}</button>
           <div class="mute small" style="font-weight:800">${esc(front)}</div><div class="t">${esc(backT)}</div>
           ${w.say ? `<div class="ipa mute">${esc(w.ipa || '')} · okunuş: ${esc(w.say)}</div>` : ''}
-          ${w.ex ? `<div class="ex">${esc(w.ex)}</div>` : ''}<div class="mute small" style="margin-top:12px">${esc(g.name)}</div></div>
+          ${exBack}<div class="mute small" style="margin-top:10px">${esc(g.name)}</div></div>
       </div><div class="stamp k">BİLİYORUM</div><div class="stamp u">BİLMİYORUM</div></div>
     </div>
     <div class="ctrl">
@@ -253,7 +395,7 @@ function renderCard() {
   // sürükleme
   let sx = 0, sy = 0, dx = 0, drag = false, moved = false;
   const boxK = $('#boxK'), boxU = $('#boxU');
-  card.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; drag = true; moved = false; sx = e.clientX; sy = e.clientY; dx = 0; card.setPointerCapture(e.pointerId); card.style.transition = 'none'; });
+  card.addEventListener('pointerdown', e => { if (e.target.closest('button, .tw')) return; drag = true; moved = false; sx = e.clientX; sy = e.clientY; dx = 0; card.setPointerCapture(e.pointerId); card.style.transition = 'none'; });
   card.addEventListener('pointermove', e => {
     if (!drag) return; dx = e.clientX - sx; const dy = e.clientY - sy;
     if (!moved && Math.abs(dx) < 8) return; if (!moved && Math.abs(dy) > Math.abs(dx)) { drag = false; return; }
@@ -339,7 +481,7 @@ function WordList(gidEnc) {
       if (f === 's' && !S.star[wkey(g.id, w)]) return false;
       return !v || w.en.toLocaleLowerCase('tr').includes(v) || (w.tr || '').toLocaleLowerCase('tr').includes(v);
     }).map(w => { const s = st(g.id, w); const c = !s ? '' : isKnown(s) ? 'k' : 'u';
-      return `<tr class="${c}" data-en="${esc(w.en)}"><td>${esc(w.en)}${w.say ? `<div class="mute small">${esc(w.say)}</div>` : ''}</td><td>${esc(w.tr)}${w.ex ? `<div class="mute small">${esc(w.ex)}</div>` : ''}</td><td>${s ? (isLearned(s) ? '<span class="pill g">öğrenildi</span>' : isKnown(s) ? '<span class="pill g">biliyor</span>' : '<span class="pill r">bilmiyor</span>') : '<span class="pill">yeni</span>'}</td></tr>`; }).join('') || '<tr><td class="empty" colspan="3">Sonuç yok</td></tr>';
+      return `<tr class="${c}" data-en="${esc(w.en)}"><td class="tw">${esc(w.en)}${w.say ? `<div class="mute small">${esc(w.say)}</div>` : ''}</td><td>${esc(w.tr)}${w.ex ? `<div class="mute small tw">${esc(w.ex)}</div>` : ''}</td><td>${s ? (isLearned(s) ? '<span class="pill g">öğrenildi</span>' : isKnown(s) ? '<span class="pill g">biliyor</span>' : '<span class="pill r">bilmiyor</span>') : '<span class="pill">yeni</span>'}</td></tr>`; }).join('') || '<tr><td class="empty" colspan="3">Sonuç yok</td></tr>';
   };
   $('#q').oninput = draw;
   $('#f').onclick = e => { if (!e.target.dataset.f) return; f = e.target.dataset.f; document.querySelectorAll('#f button').forEach(b => b.classList.toggle('on', b === e.target)); draw(); };
@@ -374,7 +516,7 @@ function runQuiz(qs, back, onDone, key) {
     }
     const q = qs[i]; const opts = shuffle(q.o.map((t, j) => ({ t, ok: j === 0 })));
     view.innerHTML = `<div class="prog"><span>Soru ${i + 1}/${qs.length}</span><div class="bar"><i style="width:${pct(i, qs.length)}%"></i></div><span>${score} doğru</span></div>
-      <div class="qtext">${esc(q.q)}</div>${opts.map((o, j) => `<button class="opt" data-j="${j}">${esc(o.t)}</button>`).join('')}`;
+      <div class="qtext tw">${esc(q.q)}</div>${opts.map((o, j) => `<button class="opt" data-j="${j}">${esc(o.t)}</button>`).join('')}`;
     view.onclick = e => {
       const b = e.target.closest('.opt'); if (!b || view.dataset.lock) return;
       view.dataset.lock = 1; const o = opts[+b.dataset.j];
@@ -568,7 +710,35 @@ function splitPair(l) {
   if (m.length >= 2) return { en: m[0].trim(), tr: m.slice(1).filter(x => !/^\/.*\/$/.test(x)).join(', ').trim() };
   return null;
 }
+async function gTranslate(q, sl = 'en', tl = 'tr') {
+  try { const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(q)}`); const d = await r.json(); return (d[0] || []).map(x => x[0]).join('').trim(); } catch { return ''; }
+}
+let EXDB = null;
+function exLocal(w) {
+  const k = w.en.toLowerCase().trim();
+  if (EXDB && EXDB[k]) return EXDB[k];
+  if (w.ex) return [w.ex, w.exTr || (S.exc && S.exc[w.ex] && S.exc[w.ex][1]) || ''];
+  return (S.exc && S.exc[k]) || null;
+}
+async function netExample(w) {
+  const k = w.en.toLowerCase().trim(); let ex = w.ex || '';
+  if (!ex) {
+    const head = k.replace(/^(to|a|an|the)\s+/, '').split(/[\s,;/(]+/)[0];
+    try {
+      const d = await (await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(k.split(/[,;/(]/)[0].trim()))).json();
+      const all = []; (Array.isArray(d) ? d : []).forEach(e => e.meanings.forEach(m => m.definitions.forEach(df => df.example && all.push(df.example))));
+      const good = all.filter(s => s.split(' ').length >= 4 && s.toLowerCase().includes(head.slice(0, Math.max(3, head.length - 2))));
+      ex = (good.sort((a, b) => Math.abs(a.length - 60) - Math.abs(b.length - 60))[0]) || '';
+      if (ex) ex = ex[0].toUpperCase() + ex.slice(1) + (/[.!?]$/.test(ex) ? '' : '.');
+    } catch {}
+  }
+  if (!ex) return null;
+  const tr = await netTranslate(ex);
+  const r = [ex, tr]; (S.exc ||= {})[w.ex ? ex : k] = r; save(); return r;
+}
+const isSentence = s => s.trim().split(/\s+/).length >= 4;
 async function netTranslate(q) {
+  const g = await gTranslate(q); if (g) return g;
   try { const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(q)}&langpair=en|tr`); const d = await r.json(); const t = d.responseData && d.responseData.translatedText; return t && !/MYMEMORY/i.test(t) ? t : ''; } catch { return ''; }
 }
 let pdfjsP = null;
@@ -639,11 +809,14 @@ function Report() {
   <div class="card"><b>En yoğun çalıştığın gruplar</b>${studied.length ? studied.slice(0, 12).map(r => `<div class="grow-row"><b>${esc(r.g.name)}</b><div class="bar"><i style="width:${pct(r.s.known, r.s.total)}%"></i></div><span>${pct(r.s.known, r.s.total)}%</span></div><div class="mute small" style="margin:-4px 0 4px">${r.s.tries} cevap · ${r.s.known}/${r.s.total} biliyor</div>`).join('') : '<div class="empty">Henüz kart çalışmadın.</div>'}</div>
   <div class="card"><b>Zorlandığın kelimeler</b>${hard.length ? `<table class="words">${hard.slice(0, 15).map(x => `<tr class="u"><td>${esc(x.w.en)}</td><td>${esc(x.w.tr)}</td><td><span class="pill r">${x.s.u} kez bilmedin</span></td></tr>`).join('')}</table>` : '<div class="empty">Henüz yok.</div>'}</div>
   <div class="card"><b>Tüm gruplar</b>${rows.map(r => `<div class="grow-row"><b>${esc(r.g.name)}</b><div class="bar"><i style="width:${pct(r.s.known, r.s.total)}%"></i></div><span>${pct(r.s.known, r.s.total)}%</span></div>`).join('')}</div>
+  <div class="card"><b>Hatırlatıcı</b><p class="mute small" style="margin:4px 0 8px">Unutmak istemediğin notlar (ör. PDF şifresi). Sadece bu telefonda saklanır, internete gönderilmez.</p>
+    <textarea id="notes" rows="4" placeholder="Buraya yaz…">${esc(S.notes || '')}</textarea><button class="btn sm" id="notesSave" style="margin-top:8px">Kaydet</button></div>
   <div class="card"><b>Yedekleme</b><p class="mute small">İlerlemen bu telefonun tarayıcısında saklanır. Telefon değiştirirsen veya tarayıcı verisini silersen kaybolmasın diye ara ara yedek al.</p>
     <div class="row"><button class="btn ghost" id="exp">Yedeği indir</button><label class="btn ghost" style="margin:0">Yedeği yükle<input type="file" id="imp" accept=".json,application/json" hidden></label></div>
     <label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" id="auto" ${S.settings.auto ? 'checked' : ''} style="width:22px;height:22px"> Kart açılınca kelimeyi otomatik seslendir</label>
     <p class="small" style="margin-bottom:0"><a href="#about">Uygulama hakkında</a></p></div>`;
   $('#exp').onclick = () => { const b = new Blob([JSON.stringify(S)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'english-app-yedek-' + today() + '.json'; a.click(); };
+  $('#notesSave').onclick = () => { S.notes = $('#notes').value; save(); toast('Hatırlatıcı kaydedildi'); };
   $('#imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); if (!d.w) throw 0; S = Object.assign(blank(), d); save(); toast('Yedek yüklendi'); Report(); } catch { toast('Bu dosya geçerli bir yedek değil'); } };
   $('#auto').onchange = e => { S.settings.auto = e.target.checked; save(); };
 }
@@ -709,6 +882,8 @@ function doTranslate() {
 }
 let PENDING_ADD = null;
 $('#fab').onclick = () => openTranslate();
+// Uygulamanın her yerinde: .tw işaretli İngilizce yazıdaki kelimeye dokununca anlamı çıkar
+document.addEventListener('click', e => { const t = e.target.closest('.tw'); if (!t) return; const hit = wordAt(e.clientX, e.clientY); if (hit && /[A-Za-z]/.test(hit.w)) { e.stopPropagation(); e.preventDefault(); wordSheet(hit); } }, true);
 $('#trClose').onclick = () => { $('#sheet').hidden = true; };
 $('#sheet').onclick = e => { if (e.target.id === 'sheet') $('#sheet').hidden = true; const s = e.target.closest('[data-say]'); if (s) speak(s.dataset.say); };
 $('#trIn').oninput = doTranslate;
@@ -726,12 +901,12 @@ const IDB = {
   all() { return this.tx('readonly', s => s.getAll()); },
 };
 function hayatDocsHtml() {
-  const folders = [...new Set(DOCS.map(d => d.folder))];
+  const HD = DOCS.filter(d => d.set !== 'set2'); const folders = [...new Set(HD.map(d => d.folder))];
   let h = `<p class="mute" style="margin-top:0">Dokümanı aç, anlamını merak ettiğin kelimeye dokun: Türkçesi çıkar, istersen favorilerine eklersin. Her sayfanın altında "Sayfanın Türkçesi" butonu var.</p>
     <div class="card" style="margin-bottom:12px"><b>Yeni doküman aç</b><p class="mute small" style="margin:4px 0 10px">Listede olmayan bir PDF'i telefonundan (ör. OneDrive) seçip aynı şekilde okuyabilirsin. Dosya sadece bu telefonda saklanır.</p>
     <label class="btn" style="margin:0;width:100%">PDF seç<input type="file" id="docIn" accept="application/pdf,.pdf" hidden></label><div class="list" id="myDocs" style="margin-top:10px"></div></div>`;
   for (const f of folders) {
-    h += `<h3>${esc(f)}</h3><div class="list">` + DOCS.filter(d => d.folder === f).map((d, i) => { const r = (S.docs || {})[d.id];
+    h += `<h3>${esc(f)}</h3><div class="list">` + HD.filter(d => d.folder === f).map((d, i) => { const r = (S.docs || {})[d.id];
       return `<a class="item" href="#doc/${d.id}"><span class="dot ${TILE_COLORS[(i + 4) % 8]}">PDF</span><span class="grow"><b>${esc(d.title)}</b><small>${d.pages} sayfa${r && r.last ? ` · kaldığın yer s.${r.last}` : ''}</small></span></a>`; }).join('') + `</div>`;
   }
   return h;
@@ -752,6 +927,9 @@ let DICT = null;
 function dict() {
   if (DICT) return DICT;
   DICT = new Map();
+  // sık kullanılan küçük kelimeler (ay adı "May" gibi karışmaları önler)
+  const BASE = { may:'-abilir, -ebilir (olasılık/izin); Mayıs', can:'-abilmek, yapabilmek', could:'-abilirdi, yapabilirdi', will:'-ecek (gelecek zaman)', would:'-erdi, -ecekti (koşul)', should:'-meli, -malı (tavsiye)', must:'-meli, zorunda olmak', might:'belki, -abilir', shall:'-elim mi?, -ecek', have:'sahip olmak; (yardımcı fiil)', has:'sahip olmak (o)', had:'sahipti; (geçmiş yardımcı fiil)', do:'yapmak; (soru/olumsuz yardımcısı)', does:'yapar; (soru/olumsuz yardımcısı)', did:'yaptı; (geçmiş soru/olumsuz)', be:'olmak', is:'-dir, -dır (o)', are:'-dir, -dır (biz/siz/onlar)', am:'-im, -ım (ben)', was:'idi, -di (tekil)', were:'idi, -di (çoğul)', been:'olmuş', the:'belirli tanımlık (bu, o)', a:'bir', an:'bir', of:'-in, -ın; -den', to:'-e, -a; -mek için', in:'içinde, -de', on:'üzerinde, -de', at:'-de, -da (yer/zaman)', for:'için; süresince', with:'ile, birlikte', by:'tarafından; yanında', from:'-den, -dan', about:'hakkında; yaklaşık', and:'ve', or:'veya', but:'ama, fakat', if:'eğer', so:'bu yüzden; çok', that:'şu, o; ki', this:'bu', these:'bunlar', those:'şunlar', it:'o (cansız)', he:'o (erkek)', she:'o (kadın)', they:'onlar', we:'biz', you:'sen, siz', i:'ben', me:'beni, bana', my:'benim', your:'senin, sizin', his:'onun (erkek)', her:'onun (kadın)', their:'onların', our:'bizim', not:'değil', no:'hayır; hiç', yes:'evet', there:'orada; (there is: var)', here:'burada', what:'ne', who:'kim', where:'nerede', when:'ne zaman', why:'neden', how:'nasıl', which:'hangi; ki o', than:'-den daha', as:'olarak; gibi; -dığı için', up:'yukarı', down:'aşağı', out:'dışarı', off:'kapalı; -den uzak', over:'üzerinde; bitti', into:'içine', any:'herhangi; hiç', some:'biraz, bazı', all:'hepsi, tüm', just:'sadece; az önce', also:'ayrıca, de/da', very:'çok', too:'de/da; fazla', get:'almak; olmak; varmak', got:'aldı; oldu', make:'yapmak, yaptırmak', take:'almak, götürmek' };
+  for (const [k, v] of Object.entries(BASE)) DICT.set(k, v);
   const add = (en, tr) => { const k = en.toLowerCase().trim(); if (k && tr && !DICT.has(k)) DICT.set(k, tr); };
   for (const g of allGroups()) if (g.set === 'hayat') for (const w of wordsOf(g)) add(w.en, w.tr);
   for (const g of allGroups()) for (const w of wordsOf(g)) add(w.en.replace(/^(to|a|an|the) /i, ''), w.tr);
@@ -811,40 +989,58 @@ function wordSheet(hit) {
 function speakIf(t) { if (S.settings.auto) speak(t); }
 async function DocReader(id) {
   const meta = DOCS.find(d => d.id === id);
-  setTitle(meta ? meta.title : 'Doküman', '#set/hayat'); setTab('home');
+  const backTo = meta && meta.set === 'set2' ? '#folder/' + meta.fk : '#set/hayat'; setTitle(meta ? meta.title : 'Doküman', backTo); setTab('home');
   view.innerHTML = '<div class="empty">Doküman açılıyor…</div>';
   let src, name;
   try {
     const lib = await loadPdfjs();
-    if (meta) { src = { url: meta.file, disableRange: true, disableStream: true }; name = meta.title; }
+    if (meta) { src = { url: meta.file, disableRange: true, disableStream: true }; name = meta.title; setTitle(name, backTo); }
     else { const d = await IDB.get(id); if (!d) { view.innerHTML = '<div class="empty">Bu doküman telefonda bulunamadı. Tekrar seçmen gerekiyor.</div>'; return; } src = { data: d.data.slice(0) }; name = d.name; setTitle(name, '#set/hayat'); }
     const pdf = await lib.getDocument(src).promise;
     if (!meta) IDB.get(id).then(d => { if (d && !d.pages) { d.pages = pdf.numPages; IDB.put(d); } });
     if (location.hash !== '#doc/' + id) return;
     S.docs ||= {}; const R = S.docs[id] ||= {}; R.name = name;
-    view.innerHTML = `<div class="note small" style="margin-bottom:10px">Anlamını öğrenmek istediğin kelimeye dokun. ${pdf.numPages} sayfa.</div><div id="pages"></div>`;
-    const wrap = $('#pages'); const W = wrap.clientWidth;
+    view.innerHTML = `<div class="doctools"><span class="mute small">${meta && meta.cards ? `<a class="btn sm" href="#group/${encodeURIComponent(meta.cards)}" style="margin-right:6px">🃏 Kartlarla çalış</a>` : ''}Kelimeye dokun: Türkçesi çıkar · ${pdf.numPages} s.</span><span class="zoom"><button class="btn ghost sm" data-z="-1" aria-label="Küçült">−</button><b id="zv"></b><button class="btn ghost sm" data-z="1" aria-label="Büyüt">+</button></span></div><div id="pages"></div>`;
+    const wrap = $('#pages'); const W0 = wrap.clientWidth; const ZS = [1, 1.5, 2, 2.5];
+    let zi = Math.max(0, ZS.indexOf(S.settings.zoom || 1)); let W = W0 * ZS[zi];
+    const p1 = await pdf.getPage(1); const ratio = p1.getViewport({ scale: 1 }).height / p1.getViewport({ scale: 1 }).width;
     for (let n = 1; n <= pdf.numPages; n++) {
       const d = document.createElement('div'); d.className = 'docpage'; d.dataset.n = n;
-      d.innerHTML = `<div class="pgwrap" style="height:${Math.round(W * 1.3)}px"></div><div class="row pgbar"><span class="mute small">Sayfa ${n} / ${pdf.numPages}</span><button class="btn ghost sm" data-tr="${n}">Sayfanın Türkçesi</button><button class="btn ghost sm" data-mark="${n}">${R.last === n ? '🔖 Burada kaldım' : 'Burada kaldım'}</button></div><div class="pgtr" hidden></div>`;
+      d.innerHTML = `<div class="pgscroll"><div class="pgwrap" style="width:${W}px;height:${Math.round(W * ratio)}px"></div></div><div class="row pgbar"><span class="mute small">Sayfa ${n} / ${pdf.numPages}</span><button class="btn ghost sm" data-tr="${n}">Sayfanın Türkçesi</button><button class="btn ghost sm" data-mark="${n}">${R.last === n ? '🔖 Burada kaldım' : 'Burada kaldım'}</button></div><div class="pgtr" hidden></div>`;
       wrap.appendChild(d);
     }
-    const texts = {};
+    const texts = {}; const live = new Set();
+    const unload = d => { const pw = d.querySelector('.pgwrap'); pw.querySelectorAll('canvas').forEach(c => { c.width = c.height = 0; c.remove(); }); pw.querySelectorAll('.textLayer').forEach(t => t.remove()); delete d.dataset.done; live.delete(d); };
     const render = async (n) => {
-      const d = wrap.querySelector(`.docpage[data-n="${n}"]`); if (!d || d.dataset.done) return; d.dataset.done = 1;
-      const page = await pdf.getPage(n); const vp0 = page.getViewport({ scale: 1 }); const scale = W / vp0.width; const vp = page.getViewport({ scale });
-      const pw = d.querySelector('.pgwrap'); pw.style.height = vp.height + 'px'; pw.style.setProperty('--scale-factor', scale);
-      const cv = document.createElement('canvas'); const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      const d = wrap.querySelector(`.docpage[data-n="${n}"]`); if (!d || d.dataset.done) return; d.dataset.done = 1; live.add(d);
+      const myW = W;
+      const page = await pdf.getPage(n); const vp0 = page.getViewport({ scale: 1 }); const scale = myW / vp0.width; const vp = page.getViewport({ scale });
+      if (!d.dataset.done || myW !== W) return;
+      const pw = d.querySelector('.pgwrap'); pw.style.width = vp.width + 'px'; pw.style.height = vp.height + 'px'; pw.style.setProperty('--scale-factor', scale);
+      // telefonun gerçek piksel yoğunluğunda çiz (net görüntü), çok büyük tuvalleri sınırla
+      let dpr = Math.min(window.devicePixelRatio || 1, 3); const maxPx = 12e6;
+      if (vp.width * vp.height * dpr * dpr > maxPx) dpr = Math.sqrt(maxPx / (vp.width * vp.height));
+      const cv = document.createElement('canvas');
       cv.width = Math.floor(vp.width * dpr); cv.height = Math.floor(vp.height * dpr); cv.style.width = vp.width + 'px'; cv.style.height = vp.height + 'px';
-      pw.appendChild(cv);
-      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
-      const tc = await page.getTextContent(); texts[n] = tc;
+      try { await page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise; } catch { return; }
+      if (!d.dataset.done || myW !== W) return;
+      pw.querySelectorAll('canvas,.textLayer').forEach(x => x.remove()); pw.appendChild(cv);
+      const tc = texts[n] || await page.getTextContent(); texts[n] = tc;
       const tl = document.createElement('div'); tl.className = 'textLayer'; pw.appendChild(tl);
       try { await lib.renderTextLayer({ textContentSource: tc, container: tl, viewport: vp, textDivs: [] }).promise; } catch {}
+      page.cleanup();
     };
-    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { const n = +e.target.dataset.n; render(n); render(n + 1); } }), { rootMargin: '600px' });
+    // ekrana yakın sayfaları çiz, uzaklaşanları bellekten at (uzun kitaplarda telefon yorulmasın)
+    const io = new IntersectionObserver(es => es.forEach(e => { const n = +e.target.dataset.n; if (e.isIntersecting) { render(n); render(n + 1); } else if (e.target.dataset.done) unload(e.target); }), { rootMargin: '1200px 0px' });
     wrap.querySelectorAll('.docpage').forEach(d => io.observe(d));
-    if (R.last > 1) { await render(R.last); wrap.querySelector(`.docpage[data-n="${R.last}"]`).scrollIntoView(); }
+    view.querySelector('.doctools').style.top = (document.querySelector('header.top').offsetHeight) + 'px';
+    const zv = $('#zv'); zv.textContent = Math.round(ZS[zi] * 100) + '%';
+    view.querySelector('.zoom').onclick = e => { const b = e.target.closest('[data-z]'); if (!b) return; const nz = Math.min(ZS.length - 1, Math.max(0, zi + +b.dataset.z)); if (nz === zi) return;
+      const top = [...wrap.children].find(d => d.getBoundingClientRect().bottom > 80);
+      zi = nz; W = W0 * ZS[zi]; S.settings.zoom = ZS[zi]; save(); zv.textContent = Math.round(ZS[zi] * 100) + '%';
+      wrap.querySelectorAll('.docpage').forEach(d => { unload(d); const pw = d.querySelector('.pgwrap'); pw.style.width = W + 'px'; pw.style.height = Math.round(W * ratio) + 'px'; });
+      if (top) { top.scrollIntoView(); render(+top.dataset.n); } };
+    if (R.last > 1) { wrap.querySelector(`.docpage[data-n="${R.last}"]`).scrollIntoView(); render(R.last); }
     wrap.onclick = async e => {
       const m = e.target.closest('[data-mark]');
       if (m) { const n = +m.dataset.mark; R.last = n; R.at = Date.now(); save(); wrap.querySelectorAll('[data-mark]').forEach(b => b.textContent = +b.dataset.mark === n ? '🔖 Burada kaldım' : 'Burada kaldım'); toast(`Sayfa ${n} işaretlendi`); return; }
@@ -871,15 +1067,74 @@ async function DocReader(id) {
   } catch (err) { console.error(err); view.innerHTML = '<div class="empty">Doküman açılamadı. İnternet bağlantını kontrol et.</div>'; }
 }
 
+
+/* ---------- 2-İngilizce Eğitim Seti klasörleri ---------- */
+const FOLDERS = { yeni: 'Yeni Eklenenler📩', kitap: '27 Kitap 📚' };
+const natSort = (a, b) => a.title.localeCompare(b.title, 'tr', { numeric: true, sensitivity: 'base' });
+function set2Html() {
+  const n = k => DOCS.filter(d => d.fk === k).length;
+  const k1000 = VOCAB.filter(g => g.set === 'set2');
+  return `<p class="mute" style="margin-top:0">Klasördeki düzenle aynı. Bir PDF'e gir, kelimeye dokununca Türkçesi çıkar.</p>
+  <div class="list">
+    <a class="item" href="#folder/yeni"><span class="dot c2">📩</span><span class="grow"><b>Yeni Eklenenler📩</b><small>${n('yeni')} PDF</small></span></a>
+    <a class="item" href="#folder/kitap"><span class="dot c5">📚</span><span class="grow"><b>27 Kitap 📚</b><small>${n('kitap')} kitap</small></span></a>
+    <a class="item" href="#shadow"><span class="dot c6">🗣️</span><span class="grow"><b>Konuşturan Seslendirmeler🗣️ (Shadowing tekniği ile)</b><small>${SHADOW.reduce((a, c) => a + c.items.length, 0) || ''} ses kaydı · dinle ve tekrar et</small></span></a>
+    <a class="item" href="#folder/k1000"><span class="dot c3">🃏</span><span class="grow"><b>Türkçe Okunuşlarıyla 1000 Kelime – kartlar</b><small>${k1000.length} grup · Yeni Eklenenler'deki PDF'ten</small></span></a>
+  </div>`;
+}
+function FolderView(k) {
+  setTab('home');
+  if (k === 'k1000') {
+    setTitle('1000 Kelime kartları', '#set/set2');
+    const gs = VOCAB.filter(g => g.set === 'set2');
+    const pdf = DOCS.find(d => d.fk === 'yeni' && /Anlamlarıyla 1000 Kelime/.test(d.title));
+    view.innerHTML = `<p class="mute" style="margin-top:0">"Türkçe Okunuşlarıyla ve Anlamlarıyla 1000 Kelime" listesindeki kelimeler türlerine göre kart gruplarına ayrıldı. Kartlarda okunuşu da görürsün.${pdf ? ` <a href="#doc/${pdf.id}">PDF'in aslını aç</a>` : ''}</p><div class="list">` + gs.map((g, i) => groupItem(g, i)).join('') + `</div>`;
+    return;
+  }
+  const name = FOLDERS[k]; if (!name) return Home();
+  setTitle(name, '#set/set2');
+  const ds = DOCS.filter(d => d.fk === k).sort(natSort);
+  view.innerHTML = `<p class="mute small" style="margin-top:0">🃏 Kelime/ifade listesi olan PDF'ler kart olarak açılır (aslı da içinde). 📖 Konu anlatanlar kendi tasarımıyla okunur; kelimeye dokununca anlamı çıkar.</p><input type="search" class="search" id="q" placeholder="${ds.length} dosyada ara…"><div class="list" id="gl">` + ds.map((d, i) => { const r = (S.docs || {})[d.id];
+    const g = d.cards && groupById(d.cards); const gs = g && groupStats(g);
+    const tag = d.list ? `<span class="pill g">🃏 ${g ? wordsOf(g).length : ''} kart${gs && gs.known ? ` · ${pct(gs.known, gs.total)}%` : ''}</span>` : d.cards ? '<span class="pill v">📖 okuma + 🃏 kart</span>' : '<span class="pill">📖 okuma</span>';
+    return `<a class="item" href="${d.list ? '#group/' + encodeURIComponent(d.cards) : '#doc/' + d.id}" data-n="${esc(d.title.toLocaleLowerCase('tr'))}"><span class="dot ${TILE_COLORS[i % 8]}" style="font-size:12px">${i + 1}</span><span class="grow"><b>${esc(d.title)}</b><small>${tag} ${d.pages} sayfa${r && r.last ? ` · kaldığın yer s.${r.last}` : ''}</small></span></a>`; }).join('') + `</div>`;
+  const q = $('#q'); q.oninput = () => { const v = q.value.toLocaleLowerCase('tr'); document.querySelectorAll('#gl .item').forEach(el => el.hidden = !el.dataset.n.includes(v)); };
+}
+/* ---------- Shadowing ---------- */
+let SH_AUDIO = null;
+function ShadowView(ci) {
+  setTab('home');
+  if (ci === undefined) {
+    setTitle('Shadowing', '#set/set2');
+    view.innerHTML = `<div class="note" style="margin-bottom:12px">Shadowing: cümleyi dinle, hemen ardından aynı tonla sesli tekrar et. "Sırayla çal" her cümleden sonra tekrar etmen için boşluk bırakır.</div><div class="list">` +
+      SHADOW.map((c, i) => `<a class="item" href="#shadow/${i}"><span class="dot ${TILE_COLORS[i % 8]}">${c.items.length}</span><span class="grow"><b>${esc(c.cat)}</b><small>${c.items.length} cümle</small></span></a>`).join('') + `</div>`;
+    return;
+  }
+  const c = SHADOW[+ci]; if (!c) return ShadowView();
+  setTitle(c.cat, '#shadow');
+  const say = ICON_SAY.replace('<svg', '<svg width="22" height="22" style="fill:none;stroke:currentColor;stroke-width:2.2"');
+  view.innerHTML = `<div class="row" style="margin-bottom:12px"><button class="btn" id="shAll">▶ Sırayla çal (tekrar boşluklu)</button><button class="btn ghost" id="shStop">Durdur</button></div>
+    <div class="list" id="shl">` + c.items.map((it, i) => `<div class="item sh-it" data-i="${i}"><button class="btn ghost sm" data-play="${i}" style="flex:none">${say}</button><span class="grow"><b class="tw">${esc(it.t)}</b><small class="trl" data-tr="${i}">Türkçesi için dokun</small></span></div>`).join('') + `</div>`;
+  const stop = () => { if (SH_AUDIO) { SH_AUDIO.pause(); SH_AUDIO.onended = null; } clearTimeout(ShadowView.t); document.querySelectorAll('.sh-it').forEach(x => x.classList.remove('on')); };
+  const play = (i, chain) => { stop(); const it = c.items[i]; if (!it) return; const el = document.querySelector(`.sh-it[data-i="${i}"]`); el.classList.add('on'); el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    SH_AUDIO = SH_AUDIO || new Audio(); SH_AUDIO.src = it.f; SH_AUDIO.play().catch(() => toast('Ses çalınamadı'));
+    SH_AUDIO.onended = () => { if (!chain) { el.classList.remove('on'); return; } const gap = Math.max(1500, (SH_AUDIO.duration || 2) * 1300); ShadowView.t = setTimeout(() => play(i + 1, true), gap); }; };
+  $('#shAll').onclick = () => play(0, true); $('#shStop').onclick = stop;
+  $('#shl').onclick = async e => {
+    const p = e.target.closest('[data-play]'); if (p) return play(+p.dataset.play, false);
+    const t = e.target.closest('[data-tr]'); if (t && !t.dataset.ok) { t.textContent = '…'; const r = navigator.onLine ? await netTranslate(c.items[+t.dataset.tr].t) : ''; t.textContent = r || 'Çeviri için internet gerekiyor'; if (r) t.dataset.ok = 1; }
+  };
+}
 /* ---------- başlat ---------- */
 async function boot() {
   view.innerHTML = '<div class="empty">Yükleniyor…</div>';
   try {
-    const [v, l, q, d] = await Promise.all(['data/vocab.json', 'data/lessons.json', 'data/quiz.json', 'data/docs.json'].map(u => fetch(u).then(r => r.json()).catch(() => u.includes('docs') ? [] : Promise.reject())));
-    VOCAB = v; LESSONS = l; QUIZ = q; DOCS = d;
+    const [v, l, q, d] = await Promise.all(['data/vocab.json', 'data/lessons.json', 'data/quiz.json', 'data/docs.json'].map(u => fetch(u, { cache: 'no-cache' }).then(r => r.json()).catch(() => u.includes('docs') ? [] : Promise.reject())));
+    VOCAB = v; LESSONS = l; QUIZ = q; DOCS = d; EXDB = await fetch('data/examples.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => null); fetch('data/shadow.json', { cache: 'no-cache' }).then(r => r.json()).then(x => SHADOW = x).catch(() => {});
   } catch (e) { view.innerHTML = '<div class="empty">Veriler yüklenemedi. İnternet bağlantını kontrol et.</div>'; return; }
   streak(); route();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !window.__rl) { window.__rl = 1; location.reload(); } }); }
 }
 boot();
 })();

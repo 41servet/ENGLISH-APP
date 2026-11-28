@@ -220,3 +220,37 @@ textarea{min-height:140px;resize:vertical}
 .pgpair .tr{font-weight:700;margin-top:4px}
 .wsheet .sheet-box{border-top:6px solid #5b3df5}
 .wsheet .row>.btn#wFav{flex:1}
+.sh-it.on{outline:3px solid #5b3df5;background:#f1edff}
+.trl{cursor:pointer}
+.tw{cursor:pointer;-webkit-tap-highlight-color:rgba(91,61,245,.15)}
+.doctools{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--bg);padding:6px 0 10px}
+.doctools .zoom{display:flex;align-items:center;gap:6px;flex:none}
+.doctools .zoom b{min-width:48px;text-align:center}
+.pgscroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.pgwrap{margin:0 auto}
+
+/* örnek cümleler */
+.face .exf{margin-top:16px;font-size:17px;line-height:1.45;opacity:.95;font-weight:700;padding:0 6px}
+.face .exf b,.exb b{color:#ffe36e}
+.face .exf.trs{font-family:Georgia,'Times New Roman',serif;font-style:italic;font-weight:400}
+.exb{margin-top:14px;padding:12px 14px;border-radius:14px;background:rgba(91,61,245,.07);text-align:left;width:100%;box-sizing:border-box}
+.exb .exen{font-size:16px;font-weight:800;line-height:1.4;color:var(--ink)}
+.exb b{color:var(--violet)}
+.exb .extr{margin-top:6px;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:15px;line-height:1.4;color:#6b5fa8}
+
+/* bulmaca */
+.puz-clue{position:sticky;top:var(--hdr,64px);z-index:5;background:#fff;border-radius:14px;padding:10px 12px;margin-bottom:10px;box-shadow:0 4px 14px rgba(60,40,160,.12);font-size:15px;min-height:22px}
+.puz-wrap{overflow-x:auto;display:flex;justify-content:center;padding:4px 0}
+.puz{display:grid;gap:2px}
+.puz i{display:block}
+.puz .pc{position:relative;background:#fff;border-radius:6px;box-shadow:inset 0 0 0 2px #d9ccff;display:block}
+.puz .pc sup{position:absolute;top:1px;left:3px;font-size:9px;font-weight:800;color:var(--violet);line-height:1;pointer-events:none}
+.puz .pc{width:100%;height:100%;margin:0;padding:0;font-size:inherit}
+.puz input{position:absolute;inset:0;width:100%;height:100%;min-height:0;box-shadow:none;margin:0;border:0;background:transparent;text-align:center;font:inherit;font-weight:900;color:var(--ink);text-transform:uppercase;padding:0;border-radius:6px;caret-color:transparent;outline:none}
+.puz .pc.hl{background:#efe9ff;box-shadow:inset 0 0 0 2px var(--violet)}
+.puz .pc:focus-within{background:#ffe9a8}
+.puz .pc.ok{background:#d6f7e6;box-shadow:inset 0 0 0 2px #22b573}
+.puz .pc.bad{background:#ffdfe4;box-shadow:inset 0 0 0 2px #ef4b5f}
+.puz .pc.hint input{color:#ff7a00}
+.pzc{padding:8px 10px;border-radius:10px;cursor:pointer;line-height:1.35}
+.pzc.on{background:#efe9ff}

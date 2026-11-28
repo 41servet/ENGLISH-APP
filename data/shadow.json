@@ -1,0 +1,156 @@
+[
+{
+"cat": "airport✈️",
+"items": [
+{
+"t": "We have landed",
+"f": "audio/airport/12.mp3"
+}
+]
+},
+{
+"cat": "asking for directions🔛",
+"items": [
+{
+"t": "Are you from around here",
+"f": "audio/asking-for-directions/12.mp3"
+},
+{
+"t": "Is this the right way for airport",
+"f": "audio/asking-for-directions/15.mp3"
+},
+{
+"t": "Go up",
+"f": "audio/asking-for-directions/27.mp3"
+},
+{
+"t": "You will pass a supermarket on your left",
+"f": "audio/asking-for-directions/42.mp3"
+}
+]
+},
+{
+"cat": "cafe-restaurant☕️🥞",
+"items": [
+{
+"t": "I would like to order a hamburger",
+"f": "audio/cafe-restaurant/7.mp3"
+},
+{
+"t": "I want a pizza",
+"f": "audio/cafe-restaurant/8.mp3"
+},
+{
+"t": "Please bring me a tomato soup",
+"f": "audio/cafe-restaurant/9.mp3"
+},
+{
+"t": "Does this have any ... (seafood) in it",
+"f": "audio/cafe-restaurant/16.mp3"
+},
+{
+"t": "Why don't you try our specialty",
+"f": "audio/cafe-restaurant/24.mp3"
+},
+{
+"t": "Can I get you",
+"f": "audio/cafe-restaurant/25.mp3"
+},
+{
+"t": "Is service included",
+"f": "audio/cafe-restaurant/29.mp3"
+},
+{
+"t": "Could we have the bill, please",
+"f": "audio/cafe-restaurant/31.mp3"
+}
+]
+},
+{
+"cat": "dentist🦷",
+"items": [
+{
+"t": "I'll examine each tooth for signs of decay or cavities",
+"f": "audio/dentist/3.mp3"
+},
+{
+"t": "Do I need any X-rays during this dental visit",
+"f": "audio/dentist/19.mp3"
+}
+]
+},
+{
+"cat": "doctor👩‍🍳",
+"items": [
+{
+"t": "Where does it hurt",
+"f": "audio/doctor/8.mp3"
+},
+{
+"t": "You should stop smoking",
+"f": "audio/doctor/22.mp3"
+},
+{
+"t": "You should cut down on your drinking",
+"f": "audio/doctor/23.mp3"
+},
+{
+"t": "I have been feeling sick",
+"f": "audio/doctor/30.mp3"
+}
+]
+},
+{
+"cat": "hotel🏤",
+"items": [
+{
+"t": "May I have your name, please",
+"f": "audio/hotel/2.mp3"
+},
+{
+"t": "How long will you be staying",
+"f": "audio/hotel/3.mp3"
+},
+{
+"t": "Is there anything else we can help you with",
+"f": "audio/hotel/9.mp3"
+},
+{
+"t": "Sorry, pets are not allowed",
+"f": "audio/hotel/17.mp3"
+},
+{
+"t": "Please, sign your name here",
+"f": "audio/hotel/18.mp3"
+},
+{
+"t": "There is a restaurant on the ground floor",
+"f": "audio/hotel/20.mp3"
+},
+{
+"t": "More fresh towels are available in front of desk",
+"f": "audio/hotel/21.mp3"
+},
+{
+"t": "Thank you for staying with us",
+"f": "audio/hotel/22.mp3"
+},
+{
+"t": "Do you have any rooms available for the 17 th of april",
+"f": "audio/hotel/23.mp3"
+},
+{
+"t": "When can I check in",
+"f": "audio/hotel/26.mp3"
+},
+{
+"t": "I would like a double room",
+"f": "audio/hotel/35.mp3"
+},
+{
+"t": "We are checking out now",
+"f": "audio/hotel/41.mp3"
+}
+]
+}
+]
