@@ -79,7 +79,7 @@ function grade(gid, w, ok) {
 const TEACHER_URL = 'https://claude.ai/artifact/8qHd2Ja1tpJXDdQxeSCabL';
 const routes = {
   home: Home, set: SetView, level: LevelView, page: PageView, group: GroupView, study: Study,
-  list: WordList, quiz: GrammarQuiz, vquiz: VocabQuiz, review: Review, add: AddWord, report: Report, about: About, doc: DocReader, folder: FolderView, shadow: ShadowView, puzzle: Puzzle, puzzles: PuzzleHome,
+  list: WordList, quiz: GrammarQuiz, vquiz: VocabQuiz, review: Review, add: AddWord, report: Report, about: About, doc: DocReader, folder: FolderView, shadow: ShadowView, puzzle: Puzzle, puzzles: PuzzleHome, qfile: QFile,
 };
 function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'home';
@@ -116,7 +116,7 @@ function Home() {
     <a class="tile big c1" href="#set/set1"><b>1-İngilizce Eğitim Seti</b><span>A1–C2 görselli dersler + quiz</span></a>
     <a class="tile big c2" href="#set/set2"><b>2-İngilizce Eğitim Seti</b><span>1000 kelime · konuşma</span></a>
     <a class="tile big c5" href="#set/hayat"><b>3-Hayat Kimya</b><span>İş dokümanları · iş kelimeleri</span></a>
-    <a class="tile big c3" href="#set/quizlet"><b>4-Quizlet Voc.</b><span>${VOCAB.filter(g=>g.set==='quizlet').length} kelime grubu</span></a>
+    <a class="tile big c3" href="#set/quizlet"><b>4-Quizlet Voc.</b><span>${new Set(VOCAB.filter(g=>g.set==='quizlet').map(g=>g.file||g.id)).size} kelime grubu</span></a>
     <a class="tile big c4" href="#set/mine"><b>Benim Gruplarım</b><span>${S.custom.length} grup</span></a>
     <a class="tile big" href="#puzzles" style="background:linear-gradient(135deg,#ff9f1c,#ff4f8b)"><b>🧩 Bulmaca</b><span>Kelime gruplarıyla çapraz bulmaca</span></a>
     <a class="tile big" href="${TEACHER_URL}" target="_blank" rel="noopener" style="grid-column:1/-1;background:linear-gradient(135deg,#0f9b8e,#3a7bd5)"><b>🎓 Öğretmen</b><span>50 yıllık C2 öğretmenine danış, soru sor, yol haritası al</span></a>
@@ -145,12 +145,26 @@ function SetView(id) {
     if (id === 'hayat') html += hayatDocsHtml() + `<h3>İş kelimeleri</h3><p class="mute small" style="margin-top:0">Dokümanlardan çıkarılan teknik kelimeler. Kart kart çalış, örnek cümleler dokümanlardan.</p>`;
     if (id === 'mine') html += `<p class="mute" style="margin-top:0">Kendi gruplarını <a href="#add">Kelime Ekle</a> sekmesinden oluşturabilirsin. Kart çalışırken ☆ yıldıza basarak favori listeleri (★) de oluşturabilirsin.</p>`;
     html += `<input type="search" class="search" id="q" placeholder="Grup ara…">`;
-    html += `<div class="list" id="gl">` + gs.map((g, i) => groupItem(g, i)).join('') + `</div>`;
+    const seenF = new Set(); const items = gs.filter(g => !g.file || (!seenF.has(g.file) && seenF.add(g.file)));
+    if (id === 'quizlet') items.sort((a, b) => (a.file || a.name).localeCompare(b.file || b.name, 'tr', { numeric: true }));
+    html += `<div class="list" id="gl">` + items.map((g, i) => g.file ? fileItem(g.file, gs.filter(x => x.file === g.file), i) : groupItem(g, i)).join('') + `</div>`;
     if (!gs.length) html += `<div class="empty">Henüz grup yok.</div>`;
   }
   view.innerHTML = html;
   if (id === 'hayat') bindHayat();
   const q = $('#q'); if (q) q.oninput = () => { const v = q.value.toLocaleLowerCase('tr'); document.querySelectorAll('#gl .item').forEach(el => el.hidden = !el.dataset.n.includes(v)); };
+}
+function fileItem(f, parts, i) {
+  let total = 0, known = 0; parts.forEach(g => { const s = groupStats(g); total += s.total; known += s.known; }); const p = pct(known, total);
+  return `<a class="item" href="#qfile/${encodeURIComponent(f)}" data-n="${esc(f.toLocaleLowerCase('tr'))}">
+    <span class="dot ${TILE_COLORS[i % TILE_COLORS.length]}">${p}%</span>
+    <span class="grow"><b>📂 ${esc(f)}</b><small>${parts.length} bölüm · ${total} kelime · ${known} biliyorum</small>
+    <div class="bar" style="margin-top:6px"><i style="width:${p}%"></i></div></span></a>`;
+}
+function QFile(fEnc) {
+  const f = decodeURIComponent(fEnc); const gs = VOCAB.filter(g => g.file === f);
+  setTitle(f, '#set/quizlet'); setTab('home');
+  view.innerHTML = `<p class="mute" style="margin-top:0">Bu dosya büyük olduğu için alfabetik bölümlere ayrıldı. Bir bölüm seç.</p><div class="list">` + gs.map((g, i) => groupItem(g, i)).join('') + `</div>`;
 }
 function groupItem(g, i) {
   const s = groupStats(g); const p = pct(s.known, s.total);
@@ -164,7 +178,7 @@ function groupItem(g, i) {
 function GroupView(gidEnc) {
   const g = groupById(decodeURIComponent(gidEnc)); if (!g) return Home();
   const gdoc = g.doc && DOCS.find(d => d.id === g.doc);
-  setTitle(g.name, gdoc ? '#folder/' + gdoc.fk : g.set === 'set2' ? '#folder/k1000' : g.set === 'hayat' ? '#set/hayat' : '#set/' + g.set); setTab('home');
+  setTitle(g.name, gdoc ? '#folder/' + gdoc.fk : g.file ? '#qfile/' + encodeURIComponent(g.file) : g.set === 'set2' ? '#folder/k1000' : g.set === 'hayat' ? '#set/hayat' : '#set/' + g.set); setTab('home');
   const s = groupStats(g); const ws = wordsOf(g);
   const unknown = ws.filter(w => { const x = st(g.id, w); return x && !isKnown(x); }).length;
   const unseen = s.total - s.seen;
