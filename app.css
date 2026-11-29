@@ -254,3 +254,4 @@ textarea{min-height:140px;resize:vertical}
 .puz .pc.hint input{color:#ff7a00}
 .pzc{padding:8px 10px;border-radius:10px;cursor:pointer;line-height:1.35}
 .pzc.on{background:#efe9ff}
+.puz-btns .btn{padding-left:6px;padding-right:6px;font-size:15px}

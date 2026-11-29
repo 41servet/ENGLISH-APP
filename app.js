@@ -256,7 +256,7 @@ function Puzzle(gidEnc) {
     const num = P.placed.find(p => p.r === r && p.c === c);
     html += `<label class="pc" data-k="${r},${c}">${num ? `<sup>${num.n}</sup>` : ''}<input maxlength="1" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" data-k="${r},${c}"></label>`;
   }
-  html += `</div></div><div class="row" style="margin:12px 0"><button class="btn ghost" id="pzHint">💡 İpucu</button><button class="btn ghost" id="pzCheck">✔ Kontrol</button><button class="btn ghost" id="pzNew">🔄 Yeni</button></div>`;
+  html += `</div></div><div class="row puz-btns" style="margin:12px 0;flex-wrap:nowrap"><button class="btn ghost" id="pzHint">💡 İpucu</button><button class="btn ghost" id="pzShow">👁 Göster</button><button class="btn ghost" id="pzCheck">✔ Kontrol</button><button class="btn ghost" id="pzNew">🔄 Yeni</button></div>`;
   const list = d => P.placed.map((p, i) => [p, i]).filter(([p]) => p.d === d).map(([p, i]) => `<div class="pzc" data-w="${i}"><b>${p.n}.</b> ${esc(p.w.tr)} <span class="mute small">(${p.a.length})</span></div>`).join('');
   html += `<div class="card"><h3 class="sec" style="margin-top:0">➡ Soldan sağa</h3>${list(0)}<h3 class="sec">⬇ Yukarıdan aşağı</h3>${list(1)}</div>`;
   view.innerHTML = html;
@@ -301,6 +301,7 @@ function Puzzle(gidEnc) {
   });
   view.querySelectorAll('.pzc').forEach(e => e.onclick = () => { sel(+e.dataset.w, -1); });
   $('#pzHint').onclick = () => { const p = P.placed[cur]; for (let i = 0; i < p.a.length; i++) { const x = inp(keyOf(p, i)); if (x.value !== p.a[i]) { x.value = p.a[i]; x.parentNode.classList.add('hint'); x.focus(); break; } } finish(); };
+  $('#pzShow').onclick = () => { const p = P.placed[cur]; for (let i = 0; i < p.a.length; i++) { const x = inp(keyOf(p, i)); if (x.value !== p.a[i]) { x.value = p.a[i]; x.parentNode.classList.add('hint'); x.parentNode.classList.remove('bad'); } } speak(p.w.en); toast(p.w.en + ' = ' + p.w.tr); if (!finish()) { const nx = P.placed.findIndex(q => [...Array(q.a.length).keys()].some(i2 => !inp(keyOf(q, i2)).value)); if (nx >= 0) sel(nx); } };
   $('#pzCheck').onclick = () => { let bad = 0; for (const [k, o] of cells) { const x = inp(k); if (!x.value) continue; const ok = x.value === o.a; x.parentNode.classList.toggle('bad', !ok); x.parentNode.classList.toggle('ok', ok); if (!ok) bad++; } toast(bad ? `${bad} harf yanlış` : 'Şimdiye kadar hepsi doğru 👍'); };
   $('#pzNew').onclick = () => Puzzle(gidEnc);
   sel(0);
