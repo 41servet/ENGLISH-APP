@@ -1199,15 +1199,23 @@ function ShadowView(ci) {
   };
 }
 /* ---------- başlat ---------- */
+function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (had) { if (!window.__rl) { window.__rl = 1; location.reload(); } }
+    else toast('✔ Uygulama telefona kaydedildi, artık internetsiz de açılır');
+  });
+}
 async function boot() {
   view.innerHTML = '<div class="empty">Yükleniyor…</div>';
   try {
     const [v, l, q, d] = await Promise.all(['data/vocab.json', 'data/lessons.json', 'data/quiz.json', 'data/docs.json'].map(u => fetch(u, { cache: 'no-cache' }).then(r => r.json()).catch(() => u.includes('docs') ? [] : Promise.reject())));
     VOCAB = v; LESSONS = l; QUIZ = q; DOCS = d; EXDB = await fetch('data/examples.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => null); fetch('data/shadow.json', { cache: 'no-cache' }).then(r => r.json()).then(x => SHADOW = x).catch(() => {});
-  } catch (e) { view.innerHTML = '<div class="empty">Veriler yüklenemedi. İnternet bağlantını kontrol et.</div>'; return; }
+  } catch (e) { view.innerHTML = '<div class="empty">Veriler yüklenemedi. İnternet bağlantını kontrol et.<br><br><button class="btn" id="retryBoot">Tekrar dene</button></div>'; $('#retryBoot').onclick = boot; return; }
   streak(); route();
-  if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !window.__rl) { window.__rl = 1; location.reload(); } }); }
 }
+registerSW();
 boot();
 })();
