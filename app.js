@@ -16,6 +16,7 @@ const KEY = 'englishapp.v1';
 const blank = () => ({ w:{}, custom:[], extra:{}, read:{}, quiz:{}, days:{}, star:{}, docs:{}, settings:{dir:'en'} });
 let S;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = blank(); }
+if (S.exc && !S.excV) { for (const k in S.exc) if (k.trim().split(/\s+/).length < 4) delete S.exc[k]; S.excV = 2; }
 let saveT;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Kaydedilemedi: depolama dolu olabilir'); } }, 150); };
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
@@ -365,10 +366,10 @@ function renderCard() {
   if (!w.tr && S.trc && S.trc[w.en.toLowerCase()]) w.tr = S.trc[w.en.toLowerCase()];
   if (!w.tr && !w._tq && navigator.onLine) { w._tq = 1; netTranslate(w.en).then(t => { if (!t) return; w.tr = t; (S.trc ||= {})[w.en.toLowerCase()] = t; save(); if (SES === s && s.q[s.i] === item) renderCard(); }); }
   let EX = exLocal(w); const sent = !EX && isSentence(w.en);
-  if (!sent && (!EX || !EX[1]) && !w._eq && navigator.onLine) { w._eq = 1; netExample(w).then(r => { if (r && SES === s && s.q[s.i] === item) renderCard(); }); }
+  if (!sent && w.ex && (!EX || !EX[1]) && !w._eq && navigator.onLine) { w._eq = 1; netExample(w).then(r => { if (r && SES === s && s.q[s.i] === item) renderCard(); }); }
   const exEn = EX && EX[0], exTr = EX && EX[1];
   const exFront = dir === 'en' ? (exEn ? `<div class="exf tw">${hiWord(exEn, w.en)}</div>` : '') : (exTr ? `<div class="exf trs">${esc(exTr)}</div>` : '');
-  const exBack = exEn ? `<div class="exb"><div class="exen tw">${hiWord(exEn, w.en)}</div>${exTr ? `<div class="extr">${esc(exTr)}</div>` : navigator.onLine ? '<div class="extr mute">Cümlenin Türkçesi aranıyor…</div>' : ''}</div>` : (!sent && navigator.onLine ? '<div class="exb mute small">Örnek cümle aranıyor…</div>' : '');
+  const exBack = exEn ? `<div class="exb"><div class="exen tw">${hiWord(exEn, w.en)}</div>${exTr ? `<div class="extr">${esc(exTr)}</div>` : navigator.onLine ? '<div class="extr mute">Cümlenin Türkçesi aranıyor…</div>' : ''}</div>` : '';
   const front = dir === 'en' ? w.en : (w.tr || w.en), backT = dir === 'en' ? (w.tr || 'Anlamı aranıyor… (internet gerekir)') : w.en;
   const nK = [...s.res.values()].filter(v => v).length, nU = [...s.res.values()].filter(v => v === false).length;
   const prev = s.res.get(item);
@@ -733,23 +734,13 @@ function exLocal(w) {
   const k = w.en.toLowerCase().trim();
   if (EXDB && EXDB[k]) return EXDB[k];
   if (w.ex) return [w.ex, w.exTr || (S.exc && S.exc[w.ex] && S.exc[w.ex][1]) || ''];
-  return (S.exc && S.exc[k]) || null;
+  return null;
 }
 async function netExample(w) {
-  const k = w.en.toLowerCase().trim(); let ex = w.ex || '';
-  if (!ex) {
-    const head = k.replace(/^(to|a|an|the)\s+/, '').split(/[\s,;/(]+/)[0];
-    try {
-      const d = await (await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(k.split(/[,;/(]/)[0].trim()))).json();
-      const all = []; (Array.isArray(d) ? d : []).forEach(e => e.meanings.forEach(m => m.definitions.forEach(df => df.example && all.push(df.example))));
-      const good = all.filter(s => s.split(' ').length >= 4 && s.toLowerCase().includes(head.slice(0, Math.max(3, head.length - 2))));
-      ex = (good.sort((a, b) => Math.abs(a.length - 60) - Math.abs(b.length - 60))[0]) || '';
-      if (ex) ex = ex[0].toUpperCase() + ex.slice(1) + (/[.!?]$/.test(ex) ? '' : '.');
-    } catch {}
-  }
-  if (!ex) return null;
+  // Sadece kaynaktaki (PDF/Quizlet) örnek cümlenin Türkçesi çevrilir; otomatik cümle uydurulmaz.
+  const ex = w.ex || ''; if (!ex) return null;
   const tr = await netTranslate(ex);
-  const r = [ex, tr]; (S.exc ||= {})[w.ex ? ex : k] = r; save(); return r;
+  const r = [ex, tr]; (S.exc ||= {})[ex] = r; save(); return r;
 }
 const isSentence = s => s.trim().split(/\s+/).length >= 4;
 async function netTranslate(q) {
