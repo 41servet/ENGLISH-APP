@@ -1,5 +1,5 @@
 // ENGLISH APP service worker: uygulama kabuğu ve veriler önbellekte, ders sayfaları açıldıkça önbelleğe alınır.
-const V = 'english-app-v15';
+const V = 'english-app-v16';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'data/vocab.json', 'data/lessons.json', 'data/quiz.json', 'data/docs.json', 'data/shadow.json', 'data/examples.json'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== 'english-app-pages').map(k => caches.delete(k)))).then(() => self.clients.claim())); });
