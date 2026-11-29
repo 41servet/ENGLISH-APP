@@ -239,19 +239,45 @@ textarea{min-height:140px;resize:vertical}
 .exb .extr{margin-top:6px;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:15px;line-height:1.4;color:#6b5fa8}
 
 /* bulmaca */
-.puz-clue{position:sticky;top:var(--hdr,64px);z-index:5;background:#fff;border-radius:14px;padding:10px 12px;margin-bottom:10px;box-shadow:0 4px 14px rgba(60,40,160,.12);font-size:15px;min-height:22px}
-.puz-wrap{overflow-x:auto;display:flex;justify-content:center;padding:4px 0}
-.puz{display:grid;gap:2px}
+.puz-wrap{overflow-x:auto;display:flex;justify-content:center;padding:4px 0 10px}
+.puz{display:grid;gap:2px;margin:0 auto}
 .puz i{display:block}
-.puz .pc{position:relative;background:#fff;border-radius:6px;box-shadow:inset 0 0 0 2px #d9ccff;display:block}
+.puz .pc{position:relative;background:#fff;border-radius:6px;box-shadow:inset 0 0 0 2px #d9ccff;display:flex;align-items:center;justify-content:center;font-weight:900;color:var(--ink);cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;scroll-margin:84px 10px calc(var(--dock,280px) + 12px)}
 .puz .pc sup{position:absolute;top:1px;left:3px;font-size:9px;font-weight:800;color:var(--violet);line-height:1;pointer-events:none}
-.puz .pc{width:100%;height:100%;margin:0;padding:0;font-size:inherit}
-.puz input{position:absolute;inset:0;width:100%;height:100%;min-height:0;box-shadow:none;margin:0;border:0;background:transparent;text-align:center;font:inherit;font-weight:900;color:var(--ink);text-transform:uppercase;padding:0;border-radius:6px;caret-color:transparent;outline:none}
+.puz .pc span{pointer-events:none;line-height:1}
 .puz .pc.hl{background:#efe9ff;box-shadow:inset 0 0 0 2px var(--violet)}
-.puz .pc:focus-within{background:#ffe9a8}
 .puz .pc.ok{background:#d6f7e6;box-shadow:inset 0 0 0 2px #22b573}
 .puz .pc.bad{background:#ffdfe4;box-shadow:inset 0 0 0 2px #ef4b5f}
-.puz .pc.hint input{color:#ff7a00}
+.puz .pc.cur{background:#ffe9a8;box-shadow:inset 0 0 0 3px #ff9f1c}
+.puz .pc.hint span{color:#ff7a00}
 .pzc{padding:8px 10px;border-radius:10px;cursor:pointer;line-height:1.35}
 .pzc.on{background:#efe9ff}
-.puz-btns .btn{padding-left:6px;padding-right:6px;font-size:15px}
+/* bulmaca alt paneli: ipucu + butonlar + harf klavyesi hep ekranda */
+.puz-dock{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:100%;max-width:640px;z-index:35;background:var(--card,#fff);border-radius:18px 18px 0 0;box-shadow:0 -6px 20px rgba(60,40,160,.16);padding:8px 6px calc(8px + var(--safe-b));touch-action:manipulation}
+.puz-clue{background:#f4f0ff;border-radius:12px;padding:7px 10px;font-size:15px;line-height:1.3;min-height:22px;max-height:2.7em;overflow:hidden}
+.puz-act{display:grid;grid-template-columns:42px 1fr 1fr 1fr 42px;gap:6px;margin-top:7px}
+.puz-act button,.puz-kb button{border:0;border-radius:10px;font:inherit;font-weight:800;color:var(--ink);background:#ece6ff;height:42px;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+.puz-act button{font-size:14px;background:#fff;box-shadow:inset 0 0 0 2px #d9ccff;color:var(--violet)}
+.puz-act #pzHint{background:#fff4d6;box-shadow:inset 0 0 0 2px #ffc94d;color:#a05a00}
+.puz-act #pzShow{background:#ffe3ec;box-shadow:inset 0 0 0 2px #ff8fb1;color:#b0245a}
+.puz-act button:active,.puz-kb button:active{transform:scale(.94);filter:brightness(.92)}
+.puz-kb div{display:flex;justify-content:center;gap:5px;margin-top:6px}
+.puz-kb button{flex:0 0 calc((100% - 45px) / 10);font-size:18px;height:44px}
+.puz-kb button.wide{flex-basis:calc((100% - 45px) / 10 * 1.7);font-size:20px;background:#ddd3ff}
+body.puzmode{padding-bottom:calc(var(--dock,280px) + 12px)}
+.puzmode .tabs{display:none}
+.puzmode .toast{bottom:calc(var(--dock,280px) + 10px)}
+@media (prefers-color-scheme:dark){
+  .puz .pc{background:#262048;box-shadow:inset 0 0 0 2px #3d3478}
+  .puz .pc.hl{background:#33296e;box-shadow:inset 0 0 0 2px #8c7bff}
+  .puz .pc.ok{background:#0b3d2e;box-shadow:inset 0 0 0 2px #22b573}
+  .puz .pc.bad{background:#4a1515;box-shadow:inset 0 0 0 2px #ef4b5f}
+  .puz .pc.cur{background:#5a4300;box-shadow:inset 0 0 0 3px #ff9f1c}
+  .puz .pc sup{color:#b197fc}
+  .pzc.on,.puz-clue{background:#2b2160}
+  .puz-kb button{background:#2e2856;color:var(--ink)}
+  .puz-kb button.wide{background:#3d3478}
+  .puz-act button{background:#1d1838;box-shadow:inset 0 0 0 2px #3d3478;color:#b197fc}
+  .puz-act #pzHint{background:#3d3000;box-shadow:inset 0 0 0 2px #a07a00;color:#ffe066}
+  .puz-act #pzShow{background:#4a1530;box-shadow:inset 0 0 0 2px #a0406a;color:#ffa8c8}
+}

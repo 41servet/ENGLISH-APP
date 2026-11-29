@@ -78,6 +78,7 @@ function grade(gid, w, ok) {
 
 /* ---------- yönlendirme ---------- */
 const TEACHER_URL = 'https://claude.ai/artifact/8qHd2Ja1tpJXDdQxeSCabL';
+let puzKeys = null; // bulmaca açıkken bilgisayar klavyesi
 const routes = {
   home: Home, set: SetView, level: LevelView, page: PageView, group: GroupView, study: Study,
   list: WordList, quiz: GrammarQuiz, vquiz: VocabQuiz, review: Review, add: AddWord, report: Report, about: About, doc: DocReader, folder: FolderView, shadow: ShadowView, puzzle: Puzzle, puzzles: PuzzleHome, qfile: QFile,
@@ -86,10 +87,12 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'home';
   const [name, ...args] = h.split('/');
   window.scrollTo(0, 0); view.onclick = null; delete view.dataset.lock;
+  puzKeys = null; document.body.classList.remove('puzmode');
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   (routes[name] || Home)(...args);
 }
 addEventListener('hashchange', route);
+addEventListener('keydown', e => { if (!puzKeys || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) return; puzKeys(e); });
 
 /* ---------- Ana sayfa ---------- */
 function lastRead() {
@@ -263,63 +266,124 @@ function Puzzle(gidEnc) {
   const cands = puzWords(g);
   if (cands.length < 4) { view.innerHTML = '<div class="empty">Bu grupta bulmaca için yeterli tek kelime yok.</div>'; return; }
   const P = buildCross(cands, Math.min(12, cands.length));
-  const cell = Math.max(22, Math.min(40, Math.floor((Math.min(innerWidth, 560) - 40 - 2 * (P.W - 1)) / P.W)));
+  // kare boyu: hem ekran genişliğine hem de (alt panel hariç) yüksekliğe sığsın, bulmacanın tamamı tek ekranda görünsün
+  const fitW = Math.floor((Math.min(innerWidth, 560) - 40 - 2 * (P.W - 1)) / P.W), fitH = Math.floor((innerHeight - 64 - 270 - 20 - 2 * (P.H - 1)) / P.H);
+  const cell = Math.max(24, Math.min(40, fitW, Math.max(fitH, 24)));
   const cells = new Map(); P.placed.forEach((p, wi) => { for (let i = 0; i < p.a.length; i++) { const k = (p.r + (p.d ? i : 0)) + ',' + (p.c + (p.d ? 0 : i)); const o = cells.get(k) || { a: p.a[i], ws: [] }; o.ws.push(wi); cells.set(k, o); } });
-  let html = `<div class="puz-clue" id="pzClue">Bir kareye ya da ipucuna dokun</div><div class="puz-wrap"><div class="puz" style="grid-template-columns:repeat(${P.W},${cell}px);grid-auto-rows:${cell}px;font-size:${Math.round(cell * .55)}px">`;
+  let html = `<div class="puz-wrap"><div class="puz" style="grid-template-columns:repeat(${P.W},${cell}px);grid-auto-rows:${cell}px;font-size:${Math.round(cell * .55)}px">`;
   for (let r = 0; r < P.H; r++) for (let c = 0; c < P.W; c++) {
     const o = cells.get(r + ',' + c); if (!o) { html += '<i></i>'; continue; }
     const num = P.placed.find(p => p.r === r && p.c === c);
-    html += `<label class="pc" data-k="${r},${c}">${num ? `<sup>${num.n}</sup>` : ''}<input maxlength="1" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" data-k="${r},${c}"></label>`;
+    html += `<div class="pc" data-k="${r},${c}">${num ? `<sup>${num.n}</sup>` : ''}<span></span></div>`;
   }
-  html += `</div></div><div class="row puz-btns" style="margin:12px 0;flex-wrap:nowrap"><button class="btn ghost" id="pzHint">💡 İpucu</button><button class="btn ghost" id="pzShow">👁 Göster</button><button class="btn ghost" id="pzCheck">✔ Kontrol</button><button class="btn ghost" id="pzNew">🔄 Yeni</button></div>`;
+  html += `</div></div>`;
   const list = d => P.placed.map((p, i) => [p, i]).filter(([p]) => p.d === d).map(([p, i]) => `<div class="pzc" data-w="${i}"><b>${p.n}.</b> ${esc(p.w.tr)} <span class="mute small">(${p.a.length})</span></div>`).join('');
-  html += `<div class="card"><h3 class="sec" style="margin-top:0">➡ Soldan sağa</h3>${list(0)}<h3 class="sec">⬇ Yukarıdan aşağı</h3>${list(1)}</div>`;
+  html += `<div class="card"><h3 class="sec" style="margin-top:0">➡ Soldan sağa</h3>${list(0)}<h3 class="sec">⬇ Yukarıdan aşağı</h3>${list(1)}</div><div class="row" style="margin:12px 0"><button class="btn ghost" id="pzNew">🔄 Yeni bulmaca</button></div>`;
+  // Alt panel: ipucu satırı + İpucu/Göster/Kontrol + harf klavyesi. Hep ekranda durur, sayfayı kaydırmak gerekmez.
+  const KB = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
+  html += `<div class="puz-dock" id="pzDock"><div class="puz-clue" id="pzClue"></div>
+    <div class="puz-act"><button id="pzPrev" aria-label="Önceki kelime">◀</button><button id="pzHint">💡 İpucu</button><button id="pzShow">👁 Göster</button><button id="pzCheck">✔ Kontrol</button><button id="pzNext" aria-label="Sonraki kelime">▶</button></div>
+    <div class="puz-kb">${KB.map((row, i) => `<div>${[...row].map(ch => `<button data-ch="${ch}">${ch}</button>`).join('')}${i === 2 ? '<button data-ch="BS" class="wide" aria-label="Sil">⌫</button>' : ''}</div>`).join('')}</div></div>`;
   view.innerHTML = html;
-  let cur = 0, done = false;
-  const inp = k => view.querySelector(`input[data-k="${k}"]`);
+  document.body.classList.add('puzmode');
+  const dock = $('#pzDock'), clue = $('#pzClue');
+  const setDock = () => document.documentElement.style.setProperty('--dock', dock.offsetHeight + 'px'); setDock();
+  const el = new Map(), val = new Map();
+  view.querySelectorAll('.pc').forEach(e => el.set(e.dataset.k, e));
+  let cur = 0, pos = 0, done = false;
+  const W = wi => P.placed[wi];
   const keyOf = (p, i) => (p.r + (p.d ? i : 0)) + ',' + (p.c + (p.d ? 0 : i));
-  const sel = (wi, focusIdx) => {
-    cur = wi; const p = P.placed[wi];
-    view.querySelectorAll('.pc').forEach(e => e.classList.remove('hl'));
-    view.querySelectorAll('.pzc').forEach(e => e.classList.toggle('on', +e.dataset.w === wi));
-    for (let i = 0; i < p.a.length; i++) inp(keyOf(p, i)).parentNode.classList.add('hl');
-    $('#pzClue').innerHTML = `<b>${p.n} ${p.d ? '⬇' : '➡'}</b> ${esc(p.w.tr)} <span class="mute">(${p.a.length} harf)</span>`;
-    if (focusIdx != null) { let i = focusIdx; if (i < 0) { i = 0; while (i < p.a.length - 1 && inp(keyOf(p, i)).value) i++; } inp(keyOf(p, i)).focus(); }
+  const idxIn = (wi, k) => { const p = W(wi); for (let i = 0; i < p.a.length; i++) if (keyOf(p, i) === k) return i; return 0; };
+  const filled = wi => { const p = W(wi); for (let i = 0; i < p.a.length; i++) if (!val.get(keyOf(p, i))) return false; return true; };
+  const right = wi => { const p = W(wi); for (let i = 0; i < p.a.length; i++) if (val.get(keyOf(p, i)) !== p.a[i]) return false; return true; };
+  const firstEmpty = wi => { const p = W(wi); for (let i = 0; i < p.a.length; i++) if (!val.get(keyOf(p, i))) return i; return 0; };
+  const nextOpen = (step = 1) => { const n = P.placed.length; for (let s = 1; s <= n; s++) { const wi = ((cur + s * step) % n + n) % n; if (!filled(wi)) return wi; } return -1; };
+  const setV = (k, ch, hint) => {
+    if (ch) val.set(k, ch); else val.delete(k);
+    const e = el.get(k); e.querySelector('span').textContent = ch || ''; e.classList.remove('bad', 'ok'); e.classList.toggle('hint', !!(ch && hint));
   };
+  const paint = () => {
+    const p = W(cur);
+    el.forEach(e => e.classList.remove('hl', 'cur'));
+    if (!done) { for (let i = 0; i < p.a.length; i++) el.get(keyOf(p, i)).classList.add('hl'); el.get(keyOf(p, pos)).classList.add('cur'); }
+    view.querySelectorAll('.pzc').forEach(e => e.classList.toggle('on', +e.dataset.w === cur));
+    if (!done) clue.innerHTML = `<b>${p.n} ${p.d ? '⬇' : '➡'}</b> ${esc(p.w.tr)} <span class="mute">(${p.a.length} harf)</span>`;
+    const ce = el.get(keyOf(p, pos)); if (ce) ce.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+  const sel = (wi, i) => { cur = wi; pos = i == null ? firstEmpty(wi) : i; paint(); };
   const finish = () => {
-    for (const [k, o] of cells) if ((inp(k).value || '').toUpperCase() !== o.a) return false;
-    done = true; view.querySelectorAll('.pc').forEach(e => e.classList.add('ok'));
-    S.puz = (S.puz || 0) + 1; save();
-    $('#pzClue').innerHTML = '🎉 <b>Tebrikler! Bulmacayı çözdün.</b>';
+    for (const [k, o] of cells) if (val.get(k) !== o.a) return false;
+    done = true; el.forEach(e => { e.classList.add('ok'); e.classList.remove('bad'); });
+    S.puz = (S.puz || 0) + 1; save(); paint();
+    clue.innerHTML = '🎉 <b>Tebrikler! Bulmacayı çözdün.</b> <button class="btn sm" id="pzAgain" style="margin-left:6px">🔄 Yeni</button>'; $('#pzAgain').onclick = () => Puzzle(gidEnc);
     toast('🎉 Harika! ' + P.placed.length + ' kelime');
     return true;
   };
-  view.querySelector('.puz').addEventListener('focusin', e => {
-    const k = e.target.dataset.k; if (!k) return; const o = cells.get(k);
-    if (!o.ws.includes(cur)) sel(o.ws[0]); else sel(cur);
-  });
+  // kelime doğru tamamlandıysa yeşil yap, anlamını göster ve sıradaki boş kelimeye geç
+  const wordDone = (said) => {
+    const p = W(cur);
+    if (right(cur)) { for (let i = 0; i < p.a.length; i++) el.get(keyOf(p, i)).classList.add('ok'); if (!said) toast('✔ ' + p.w.en + ' = ' + p.w.tr); }
+    if (finish()) return;
+    const nx = nextOpen(); if (nx >= 0) sel(nx); else { paint(); toast('Bazı harfler yanlış, ✔ Kontrol ile bak'); }
+  };
+  const type = ch => {
+    if (done) return; const p = W(cur);
+    setV(keyOf(p, pos), ch);
+    if (filled(cur) && (pos === p.a.length - 1 || right(cur))) return wordDone();
+    if (pos < p.a.length - 1) pos++; else pos = firstEmpty(cur);
+    paint();
+  };
+  const back = () => {
+    if (done) return; const p = W(cur), k = keyOf(p, pos);
+    if (val.get(k)) setV(k, ''); else if (pos > 0) { pos--; setV(keyOf(p, pos), ''); }
+    paint();
+  };
+  const hint = () => {
+    if (done) return; const p = W(cur);
+    let i = val.get(keyOf(p, pos)) !== p.a[pos] ? pos : -1;
+    if (i < 0) for (let j = 0; j < p.a.length; j++) if (val.get(keyOf(p, j)) !== p.a[j]) { i = j; break; }
+    if (i < 0) return wordDone();
+    setV(keyOf(p, i), p.a[i], true);
+    if (right(cur)) return wordDone();
+    pos = i < p.a.length - 1 ? i + 1 : firstEmpty(cur); paint();
+  };
+  const show = () => {
+    if (done) return; const p = W(cur);
+    for (let i = 0; i < p.a.length; i++) if (val.get(keyOf(p, i)) !== p.a[i]) setV(keyOf(p, i), p.a[i], true);
+    speak(p.w.en); toast('👁 ' + p.w.en + ' = ' + p.w.tr); wordDone(true);
+  };
+  const check = () => {
+    let bad = 0, empty = 0;
+    for (const [k, o] of cells) { const v = val.get(k), e = el.get(k); if (!v) { empty++; continue; } const ok = v === o.a; e.classList.toggle('bad', !ok); e.classList.toggle('ok', ok); if (!ok) bad++; }
+    toast(bad ? `${bad} harf yanlış (kırmızı)` : empty ? 'Şimdiye kadar hepsi doğru 👍' : 'Hepsi doğru 👍');
+  };
+  const move = (dr, dc) => { // ok tuşları (bilgisayar klavyesi)
+    const p = W(cur); const [r, c] = keyOf(p, pos).split(',').map(Number);
+    for (let s = 1; s < Math.max(P.W, P.H); s++) { const k = (r + dr * s) + ',' + (c + dc * s); const o = cells.get(k); if (!o) continue;
+      const wi = o.ws.find(x => W(x).d === (dr ? 1 : 0)) ?? o.ws[0]; return sel(wi, idxIn(wi, k)); }
+  };
   view.querySelector('.puz').addEventListener('click', e => {
-    const k = e.target.dataset && e.target.dataset.k; if (!k) return; const o = cells.get(k);
-    if (o.ws.length > 1 && o.ws.includes(cur) && document.activeElement === e.target && e.detail) sel(o.ws.find(x => x !== cur));
+    const c = e.target.closest('.pc'); if (!c || done) return; const k = c.dataset.k, o = cells.get(k);
+    if (o.ws.includes(cur)) { const i = idxIn(cur, k); if (i === pos && o.ws.length > 1) { const wi = o.ws.find(x => x !== cur); return sel(wi, idxIn(wi, k)); } pos = i; return paint(); }
+    const wi = o.ws.find(x => W(x).d === W(cur).d) ?? o.ws[0]; sel(wi, idxIn(wi, k));
   });
-  view.querySelector('.puz').addEventListener('input', e => {
-    const t = e.target; t.value = (t.value || '').slice(-1).toUpperCase().replace(/[^A-Z]/g, ''); t.parentNode.classList.remove('bad', 'ok');
-    if (!t.value) return; const p = P.placed[cur]; const idx = [...Array(p.a.length).keys()].find(i => keyOf(p, i) === t.dataset.k);
-    if (idx != null && idx < p.a.length - 1) inp(keyOf(p, idx + 1)).focus();
-    else { const nx = P.placed.findIndex((q, i) => i !== cur && [...Array(q.a.length).keys()].some(i2 => !inp(keyOf(q, i2)).value)); if (!finish() && nx >= 0 && idx === p.a.length - 1) sel(nx, -1); }
-    if (!done) { let full = true; for (const k of cells.keys()) if (!inp(k).value) { full = false; break; } if (full) finish() || toast('Bazı harfler yanlış, Kontrol et ile bak'); }
-  });
-  view.querySelector('.puz').addEventListener('keydown', e => {
-    if (e.key !== 'Backspace' || e.target.value) return; const p = P.placed[cur];
-    const idx = [...Array(p.a.length).keys()].find(i => keyOf(p, i) === e.target.dataset.k);
-    if (idx > 0) { e.preventDefault(); const pv = inp(keyOf(p, idx - 1)); pv.value = ''; pv.focus(); }
-  });
-  view.querySelectorAll('.pzc').forEach(e => e.onclick = () => { sel(+e.dataset.w, -1); });
-  $('#pzHint').onclick = () => { const p = P.placed[cur]; for (let i = 0; i < p.a.length; i++) { const x = inp(keyOf(p, i)); if (x.value !== p.a[i]) { x.value = p.a[i]; x.parentNode.classList.add('hint'); x.focus(); break; } } finish(); };
-  $('#pzShow').onclick = () => { const p = P.placed[cur]; for (let i = 0; i < p.a.length; i++) { const x = inp(keyOf(p, i)); if (x.value !== p.a[i]) { x.value = p.a[i]; x.parentNode.classList.add('hint'); x.parentNode.classList.remove('bad'); } } speak(p.w.en); toast(p.w.en + ' = ' + p.w.tr); if (!finish()) { const nx = P.placed.findIndex(q => [...Array(q.a.length).keys()].some(i2 => !inp(keyOf(q, i2)).value)); if (nx >= 0) sel(nx); } };
-  $('#pzCheck').onclick = () => { let bad = 0; for (const [k, o] of cells) { const x = inp(k); if (!x.value) continue; const ok = x.value === o.a; x.parentNode.classList.toggle('bad', !ok); x.parentNode.classList.toggle('ok', ok); if (!ok) bad++; } toast(bad ? `${bad} harf yanlış` : 'Şimdiye kadar hepsi doğru 👍'); };
+  view.querySelectorAll('.pzc').forEach(e => e.onclick = () => sel(+e.dataset.w));
+  dock.addEventListener('pointerdown', e => { if (e.target.closest('button')) e.preventDefault(); });
+  dock.querySelector('.puz-kb').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; b.dataset.ch === 'BS' ? back() : type(b.dataset.ch); });
+  $('#pzHint').onclick = hint; $('#pzShow').onclick = show; $('#pzCheck').onclick = check;
+  $('#pzPrev').onclick = () => { if (!done) sel((cur - 1 + P.placed.length) % P.placed.length); };
+  $('#pzNext').onclick = () => { if (!done) sel((cur + 1) % P.placed.length); };
   $('#pzNew').onclick = () => Puzzle(gidEnc);
-  sel(0);
+  puzKeys = e => {
+    if (/^[a-z]$/i.test(e.key)) type(e.key.toUpperCase());
+    else if (e.key === 'Backspace') back();
+    else if (e.key === 'ArrowRight') move(0, 1); else if (e.key === 'ArrowLeft') move(0, -1);
+    else if (e.key === 'ArrowDown') move(1, 0); else if (e.key === 'ArrowUp') move(-1, 0);
+    else if (e.key === 'Enter' || e.key === 'Tab') { if (!done) sel(e.shiftKey ? (cur - 1 + P.placed.length) % P.placed.length : (cur + 1) % P.placed.length); }
+    else return;
+    e.preventDefault();
+  };
+  sel(0, 0);
 }
 
 /* ---------- Kart çalışması ---------- */
