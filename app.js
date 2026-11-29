@@ -796,6 +796,9 @@ async function gTranslate(q, sl = 'en', tl = 'tr') {
 let EXDB = null;
 function exLocal(w) {
   const k = w.en.toLowerCase().trim();
+  // aynı kelime farklı gruplarda farklı anlamda olabilir: önce "kelime|anlam" anahtarına bak
+  const kt = w.tr ? k + '|' + w.tr.toLowerCase().trim() : '';
+  if (EXDB && kt && EXDB[kt]) return EXDB[kt];
   if (EXDB && EXDB[k]) return EXDB[k];
   if (w.ex) return [w.ex, w.exTr || (S.exc && S.exc[w.ex] && S.exc[w.ex][1]) || ''];
   return null;
