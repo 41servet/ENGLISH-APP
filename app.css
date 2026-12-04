@@ -283,8 +283,13 @@ body.puzmode{padding-bottom:calc(var(--dock,280px) + 12px)}
 }
 
 /* iş ilanları */
-.jobtext{font-size:17px;line-height:1.65}
+.jobtext{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:16px;line-height:1.55;font-weight:400}
 .jobtext .jpar{margin:0 0 12px}
+.jobtext .jh{font-size:18px;font-weight:700;margin:18px 0 8px}
+.jobtext .jh:first-child{margin-top:0}
+.jobtext .jli{position:relative;padding-left:18px;margin:0 0 6px}
+.jobtext .jli::before{content:"•";position:absolute;left:4px;top:0}
+.jobtext b{font-weight:700}
 .jobtext .js{cursor:pointer;border-radius:6px;transition:background .15s}
 .jobtext .js.on{background:#e5dbff}
 .jobtext .jpair{margin-bottom:10px}

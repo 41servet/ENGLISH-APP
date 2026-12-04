@@ -1213,18 +1213,47 @@ function jobStarList() { let f = S.custom.find(g => g.id === JOB_STAR); if (!f) 
 function linkedinUrl(u) { const m = /linkedin\./i.test(u) && (u.match(/currentJobId=(\d+)/) || u.match(/jobs\/view\/(?:[^/?#]*?-)?(\d{6,})/)); return m ? 'https://www.linkedin.com/jobs/view/' + m[1] : u; }
 function cleanFetched(s) {
   const i = s.indexOf('Markdown Content:'); if (i >= 0) s = s.slice(i + 17);
-  return s.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^#+\s*/gm, '').replace(/^\s*[*\-+]\s+/gm, '• ')
-    .replace(/[*_`]{1,3}/g, '').replace(/^[=\-]{3,}$/gm, '').replace(/https?:\/\/\S+/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  return s.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^#+\s*/gm, '## ').replace(/^\s*[*\-+]\s+/gm, '• ')
+    .replace(/[_`]/g, '').replace(/(^|[^*])\*(?!\*)/g, '$1').replace(/^[=\-]{3,}$/gm, '').replace(/https?:\/\/\S+/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
 async function fetchJobText(url) {
   const u = linkedinUrl(url.trim());
   try { const r = await fetch('https://r.jina.ai/' + u, { headers: { Accept: 'text/plain' } }); if (r.ok) { const s = cleanFetched(await r.text()); if (s.split(/\s+/).length > 60) return s; } } catch {}
   return '';
 }
-function splitJob(text) {
-  const paras = text.replace(/\r/g, '').split(/\n+/).map(p => p.replace(/\s+/g, ' ').trim()).filter(p => /[A-Za-z]{2}/.test(p));
-  return paras.map(p => p.split(/(?<=[.!?;])\s+(?=["“(•A-Z0-9])/).map(s => s.trim()).filter(Boolean));
+// Kopyalanan sayfanın biçimini (başlık, kalın yazı, madde) sade bir metne çevirir: ## başlık, • madde, **kalın**
+function htmlToMd(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const md = n => {
+    if (n.nodeType === 3) return n.textContent.replace(/\s+/g, ' ');
+    if (n.nodeType !== 1) return '';
+    const t = n.tagName.toLowerCase(); if (/^(script|style|svg|button|noscript|img|head|title|meta)$/.test(t)) return '';
+    const c = [...n.childNodes].map(md).join('');
+    if (/^h[1-6]$/.test(t)) return '\n\n## ' + c.replace(/\*\*/g, '').trim() + '\n\n';
+    if (t === 'li') return '\n• ' + c.trim() + '\n';
+    if (t === 'strong' || t === 'b') { const x = c.replace(/\*\*/g, '').trim(); return x ? ' **' + x + '** ' : ''; }
+    if (t === 'br') return '\n';
+    if (/^(p|div|section|article|ul|ol|tr|header|footer|main|aside)$/.test(t)) return '\n' + c + '\n';
+    return c;
+  };
+  return md(doc.body).replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\*\* +\*\*/g, ' ').replace(/\*\* +([.,;:!?)])/g, '**$1').replace(/([(]) \*\*/g, '$1**').replace(/\n{3,}/g, '\n\n').trim();
 }
+// Her satır: tür (h başlık, li madde, p paragraf), cümleler ve kalın ifadeler
+function parseJob(text) {
+  const p = [], k = [], b = [];
+  for (let line of text.replace(/\r/g, '').split(/\n+/)) {
+    line = line.trim(); if (!/[A-Za-z]{2}/.test(line)) continue;
+    let kind = 'p';
+    if (/^#{1,6}\s*/.test(line)) { kind = 'h'; line = line.replace(/^#{1,6}\s*/, ''); }
+    else if (/^[•*\-–·]\s+/.test(line)) { kind = 'li'; line = line.replace(/^[•*\-–·]\s+/, ''); }
+    const bolds = [...line.matchAll(/\*\*(.+?)\*\*/g)].map(m => m[1].trim()).filter(Boolean);
+    const plain = line.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(); if (!plain) continue;
+    if (kind === 'p' && ((bolds.length === 1 && bolds[0] === plain) || (plain.split(' ').length <= 5 && !/[.!?,;]$/.test(plain)))) kind = 'h';
+    p.push(plain.split(/(?<=[.!?;])\s+(?=["“(•A-Z0-9])/).map(x => x.trim()).filter(Boolean)); k.push(kind); b.push(kind === 'h' ? [] : bolds);
+  }
+  return { p, k, b };
+}
+const splitJob = text => parseJob(text).p;
 // gtx'e satır satır toplu çeviri (az istek); satır sayısı tutmazsa tek tek
 async function trLines(lines) {
   const out = []; let i = 0;
@@ -1292,6 +1321,9 @@ function Jobs() {
   <div class="list">${js.map((j, i) => { const g = jobGroup(j.id); const s = g ? groupStats({ ...g, set: 'jobs' }) : { total: 0, known: 0 };
     return `<a class="item" href="#job/${j.id}"><span class="dot ${TILE_COLORS[i % TILE_COLORS.length]}">💼</span><span class="grow"><b>${esc(j.title)}</b><small>${new Date(j.at).toLocaleDateString('tr-TR')} · ${j.p.flat().length} cümle · ${s.total} kelime · ${s.known} biliyorum</small></span></a>`; }).join('') || '<div class="empty">Henüz ilan eklemedin. İlk ilanını yukarıdan ekle.</div>'}</div>`;
   const msg = t => $('#jMsg').textContent = t;
+  $('#jText').addEventListener('paste', e => { const h = e.clipboardData && e.clipboardData.getData('text/html'); if (!h) return;
+    const md = htmlToMd(h); if (!md || md.split(/\s+/).length < 5) return; e.preventDefault();
+    const ta = e.target; ta.setRangeText(md, ta.selectionStart, ta.selectionEnd, 'end'); msg('Biçim korundu: ## başlık, • madde, **kalın** olarak görünür; ilanda aynı şekilde gösterilir.'); });
   $('#jCopy').onclick = async () => { if (!jobs().length) return toast('Aktarılacak ilan yok');
     const ids = new Set(jobs().map(j => jobGid(j.id)));
     const pack = 'ENGLISHAPP-ILAN:' + JSON.stringify({ jobs: jobs(), custom: S.custom.filter(g => ids.has(g.id) || g.id === JOB_STAR || g.fav) });
@@ -1309,7 +1341,7 @@ function Jobs() {
   $('#jSave').onclick = async () => {
     const text = $('#jText').value.trim(); if (text.split(/\s+/).length < 15) return toast('İlan metnini yapıştır (en az birkaç cümle)');
     const title = $('#jTitle').value.trim() || (text.split('\n').find(l => l.trim().length > 4) || 'İş ilanı').trim().slice(0, 70);
-    const j = { id: Date.now().toString(36), title, url: $('#jUrl').value.trim(), at: Date.now(), p: splitJob(text), tr: {} };
+    const j = { id: Date.now().toString(36), title, url: $('#jUrl').value.trim(), at: Date.now(), ...parseJob(text), tr: {} };
     jobs().push(j); save(); $('#jSave').disabled = true;
     try { await buildJobWords(j, msg); } catch (e) { console.error(e); }
     location.hash = 'job/' + j.id;
@@ -1321,9 +1353,11 @@ function JobView(id) {
   setTitle(j.title, '#jobs'); setTab('jobs');
   const flat = j.p.flat(); const g = jobGroup(j.id); const showTr = !!S.settings.jobTr;
   let k = 0;
-  const body = j.p.map(par => showTr
-    ? `<div class="jpar">${par.map(s => { const i = k++; return `<div class="jpair"><span class="js" data-i="${i}">${esc(s)}</span><div class="jtr">${j.tr[i] ? esc(j.tr[i]) : '<span class="mute">çevriliyor…</span>'}</div></div>`; }).join('')}</div>`
-    : `<p class="jpar">${par.map(s => `<span class="js" data-i="${k++}">${esc(s)}</span>`).join(' ')}</p>`).join('');
+  const bold = (s, bs) => { let h = esc(s); for (const x of (bs || []).slice().sort((a, c) => c.length - a.length)) { const e = esc(x); if (e.length > 1) h = h.split(e).join('<b>' + e + '</b>'); } return h; };
+  const body = j.p.map((par, pi) => { const kind = (j.k && j.k[pi]) || 'p', bs = j.b && j.b[pi]; const cls = 'jpar j' + kind;
+    return showTr
+    ? `<div class="${cls}">${par.map(s => { const i = k++; return `<div class="jpair"><span class="js" data-i="${i}">${bold(s, bs)}</span><div class="jtr">${j.tr[i] ? esc(j.tr[i]) : '<span class="mute">çevriliyor…</span>'}</div></div>`; }).join('')}</div>`
+    : `<div class="${cls}">${par.map(s => `<span class="js" data-i="${k++}">${bold(s, bs)}</span>`).join(' ')}</div>`; }).join('');
   const ws = g ? wordsOf(g) : [];
   view.innerHTML = `
   <div class="card">
