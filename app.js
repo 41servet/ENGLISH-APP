@@ -31,7 +31,7 @@ const SETS = {
   hayat: { name:'3-Hayat Kimya', sub:'İş dokümanları ve iş İngilizcesi', color:'c5' },
   mine: { name:'Benim Gruplarım', sub:'Kendi eklediğin kelimeler', color:'c4' },
 };
-const allGroups = () => VOCAB.concat(S.custom.map(g => ({...g, set:'mine'})));
+const allGroups = () => VOCAB.concat(S.custom.map(g => ({...g, set: g.job ? 'jobs' : 'mine'})));
 const groupById = id => allGroups().find(g => g.id === id);
 const wordsOf = g => (g.words || []).concat(S.extra[g.id] || []);
 const wkey = (gid, w) => (w.src || gid) + '::' + w.en.toLowerCase();
@@ -81,7 +81,7 @@ const TEACHER_URL = 'https://claude.ai/artifact/8qHd2Ja1tpJXDdQxeSCabL';
 let puzKeys = null; // bulmaca açıkken bilgisayar klavyesi
 const routes = {
   home: Home, set: SetView, level: LevelView, page: PageView, group: GroupView, study: Study,
-  list: WordList, quiz: GrammarQuiz, vquiz: VocabQuiz, review: Review, add: AddWord, report: Report, about: About, doc: DocReader, folder: FolderView, shadow: ShadowView, puzzle: Puzzle, puzzles: PuzzleHome, qfile: QFile,
+  list: WordList, quiz: GrammarQuiz, vquiz: VocabQuiz, review: Review, add: AddWord, report: Report, about: About, jobs: Jobs, job: JobView, doc: DocReader, folder: FolderView, shadow: ShadowView, puzzle: Puzzle, puzzles: PuzzleHome, qfile: QFile,
 };
 function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'home';
@@ -121,6 +121,7 @@ function Home() {
     <a class="tile big c2" href="#set/set2"><b>2-İngilizce Eğitim Seti</b><span>1000 kelime · konuşma</span></a>
     <a class="tile big c5" href="#set/hayat"><b>3-Hayat Kimya</b><span>İş dokümanları · iş kelimeleri</span></a>
     <a class="tile big c3" href="#set/quizlet"><b>4-Quizlet Voc.</b><span>${new Set(VOCAB.filter(g=>g.set==='quizlet').map(g=>g.file||g.id)).size} kelime grubu</span></a>
+    <a class="tile big" href="#jobs" style="grid-column:1/-1;background:linear-gradient(135deg,#1c7ed6,#5b3df5)"><b>💼 İş İlanları Analiz</b><span>${jobs().length} ilan · ilanı oku, Türkçesini gör, kelimelerini çalış</span></a>
     <a class="tile big c4" href="#set/mine"><b>Benim Gruplarım</b><span>${S.custom.length} grup</span></a>
     <a class="tile big" href="#puzzles" style="background:linear-gradient(135deg,#ff9f1c,#ff4f8b)"><b>🧩 Bulmaca</b><span>Kelime gruplarıyla çapraz bulmaca</span></a>
     <a class="tile big" href="${TEACHER_URL}" target="_blank" rel="noopener" style="grid-column:1/-1;background:linear-gradient(135deg,#0f9b8e,#3a7bd5)"><b>🎓 Öğretmen</b><span>50 yıllık C2 öğretmenine danış, soru sor, yol haritası al</span></a>
@@ -182,7 +183,7 @@ function groupItem(g, i) {
 function GroupView(gidEnc) {
   const g = groupById(decodeURIComponent(gidEnc)); if (!g) return Home();
   const gdoc = g.doc && DOCS.find(d => d.id === g.doc);
-  setTitle(g.name, gdoc ? '#folder/' + gdoc.fk : g.file ? '#qfile/' + encodeURIComponent(g.file) : g.set === 'set2' ? '#folder/k1000' : g.set === 'hayat' ? '#set/hayat' : '#set/' + g.set); setTab('home');
+  setTitle(g.name, g.job ? '#job/' + g.job : gdoc ? '#folder/' + gdoc.fk : g.file ? '#qfile/' + encodeURIComponent(g.file) : g.set === 'set2' ? '#folder/k1000' : g.set === 'hayat' ? '#set/hayat' : '#set/' + g.set); setTab('home');
   const s = groupStats(g); const ws = wordsOf(g);
   const unknown = ws.filter(w => { const x = st(g.id, w); return x && !isKnown(x); }).length;
   const unseen = s.total - s.seen;
@@ -797,6 +798,7 @@ let EXDB = null;
 function exLocal(w) {
   const k = w.en.toLowerCase().trim();
   // aynı kelime farklı gruplarda farklı anlamda olabilir: önce "kelime|anlam" anahtarına bak
+  if (w.jx && w.ex) return [w.ex, w.exTr || (S.exc && S.exc[w.ex] && S.exc[w.ex][1]) || ''];
   const kt = w.tr ? k + '|' + w.tr.toLowerCase().trim() : '';
   if (EXDB && kt && EXDB[kt]) return EXDB[kt];
   if (EXDB && EXDB[k]) return EXDB[k];
@@ -1198,6 +1200,192 @@ function ShadowView(ci) {
     const t = e.target.closest('[data-tr]'); if (t && !t.dataset.ok) { t.textContent = '…'; const r = navigator.onLine ? await netTranslate(c.items[+t.dataset.tr].t) : ''; t.textContent = r || 'Çeviri için internet gerekiyor'; if (r) t.dataset.ok = 1; }
   };
 }
+/* ---------- İş ilanları analiz ---------- */
+// İlan metni cümle cümle okunur: cümleye dokun → Türkçesi + dokunduğun kelimenin anlamı; tüm metni Türkçe göster;
+// yıldızla / klasöre ekle; her ilan için ilandaki başlıca kelimelerden kart destesi (örnek cümle ilanın kendisinden).
+const JOB_STOP = new Set((`a about above after again against all also am an and any are as at be because been before being below between both but by can cannot could did do does doing down during each etc few for from further had has have having he her here hers him his how i if in into is it its itself just me more most my no nor not now of off on once only or other our ours out over own same she should so some such than that the their them then there these they this those through to too under until up us very was we were what when where which while who whom why will with would you your yours yourself within without per via upon may might must shall also e.g i.e ie eg one two three four five six seven eight nine ten years year well new good great high strong able including include includes include across along around among based new make making makes made get gets use used using way want like need needs needed take give work works working job jobs role roles position company team teams looking look join apply applying click see show more less linkedin http https www com html seniority level employment type full-time part-time time referrals increase chances interviewing sign log email password forgot report back similar people also viewed save share hiring talent candidate candidates us our we're you'll you're it's we'll they're don't can't will be ability day days within least plus etc. please related responsible responsibilities requirements required preferred qualifications experience minimum maximum years`).split(/\s+/));
+const jobs = () => (S.jobs ||= []);
+const jobById = id => jobs().find(j => j.id === id);
+const jobGid = id => 'job-' + id;
+const jobGroup = id => S.custom.find(g => g.id === jobGid(id));
+const JOB_STAR = 'f-jobstar';
+function jobStarList() { let f = S.custom.find(g => g.id === JOB_STAR); if (!f) { f = { id: JOB_STAR, name: '⭐ İş ilanlarından yıldızlılar', fav: true, words: [] }; S.custom.push(f); } return f; }
+function linkedinUrl(u) { const m = /linkedin\./i.test(u) && (u.match(/currentJobId=(\d+)/) || u.match(/jobs\/view\/(?:[^/?#]*?-)?(\d{6,})/)); return m ? 'https://www.linkedin.com/jobs/view/' + m[1] : u; }
+function cleanFetched(s) {
+  const i = s.indexOf('Markdown Content:'); if (i >= 0) s = s.slice(i + 17);
+  return s.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^#+\s*/gm, '').replace(/^\s*[*\-+]\s+/gm, '• ')
+    .replace(/[*_`]{1,3}/g, '').replace(/^[=\-]{3,}$/gm, '').replace(/https?:\/\/\S+/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+async function fetchJobText(url) {
+  const u = linkedinUrl(url.trim());
+  try { const r = await fetch('https://r.jina.ai/' + u, { headers: { Accept: 'text/plain' } }); if (r.ok) { const s = cleanFetched(await r.text()); if (s.split(/\s+/).length > 60) return s; } } catch {}
+  return '';
+}
+function splitJob(text) {
+  const paras = text.replace(/\r/g, '').split(/\n+/).map(p => p.replace(/\s+/g, ' ').trim()).filter(p => /[A-Za-z]{2}/.test(p));
+  return paras.map(p => p.split(/(?<=[.!?;])\s+(?=["“(•A-Z0-9])/).map(s => s.trim()).filter(Boolean));
+}
+// gtx'e satır satır toplu çeviri (az istek); satır sayısı tutmazsa tek tek
+async function trLines(lines) {
+  const out = []; let i = 0;
+  while (i < lines.length) {
+    let j = i, len = 0; while (j < lines.length && (j === i || len + lines[j].length < 1400)) { len += lines[j].length + 1; j++; }
+    const part = lines.slice(i, j); const t = await gTranslate(part.join('\n'));
+    const sp = t ? t.split('\n').map(x => x.trim()) : [];
+    if (sp.length === part.length) out.push(...sp); else for (const l of part) out.push(await netTranslate(l));
+    i = j;
+  }
+  return out;
+}
+function extractTerms(j, max = 40) {
+  const cnt = new Map(), ex = new Map(), bi = new Map(), biEx = new Map();
+  for (const s of j.p.flat()) {
+    for (const seg of s.split(/[,;:()\/•.!?"“”]+/)) {
+    const toks = (seg.match(/[A-Za-z][A-Za-z'’\-]*[A-Za-z]/g) || []).map(t => t.toLowerCase().replace(/['’]s$/, ''));
+    toks.forEach((t, k) => {
+      const ok = x => x && x.length >= 3 && !JOB_STOP.has(x);
+      if (ok(t)) { cnt.set(t, (cnt.get(t) || 0) + 1); if (!ex.has(t)) ex.set(t, s); }
+      const n = toks[k + 1]; if (ok(t) && ok(n)) { const b = t + ' ' + n; bi.set(b, (bi.get(b) || 0) + 1); if (!biEx.has(b)) biEx.set(b, s); }
+    });
+    }
+  }
+  for (const [t, c] of [...cnt]) { const sg = t.endsWith('ies') ? t.slice(0, -3) + 'y' : t.endsWith('s') && !t.endsWith('ss') ? t.slice(0, -1) : null; if (sg && cnt.has(sg)) { cnt.set(sg, cnt.get(sg) + c); cnt.delete(t); } }
+  const items = [];
+  for (const [b, c] of bi) if (c >= 2) { items.push({ en: b, sc: c * 3, ex: biEx.get(b) }); for (const t of b.split(' ')) if ((cnt.get(t) || 0) <= c) cnt.delete(t); }
+  for (const [t, c] of cnt) items.push({ en: t, sc: c * (t.length >= 8 ? 1.7 : t.length >= 6 ? 1.3 : 1) + (lookup(t) ? 0 : 0.3), ex: ex.get(t) });
+  items.sort((a, b) => b.sc - a.sc);
+  const pick = []; for (const it of items) { if (pick.length >= max) break; if (pick.some(p => p.en === it.en)) continue; pick.push(it); }
+  return pick;
+}
+async function buildJobWords(j, prog) {
+  const pick = extractTerms(j);
+  const need = pick.filter(p => !lookup(p.en) || p.en.includes(' '));
+  prog && prog('Kelimelerin anlamları bulunuyor…');
+  const trs = navigator.onLine ? await trLines(need.map(p => p.en)) : [];
+  need.forEach((p, k) => p.tr = trs[k] || '');
+  const sents = [...new Set(pick.map(p => p.ex))].filter(s => !(j.tr && j.tr[j.p.flat().indexOf(s)]));
+  prog && prog('Örnek cümleler çevriliyor…');
+  const st = navigator.onLine ? await trLines(sents) : [];
+  const flat = j.p.flat(); sents.forEach((s, k) => { if (st[k]) (j.tr ||= {})[flat.indexOf(s)] = st[k]; });
+  const words = pick.map(p => { const loc = lookup(p.en); const tr = p.tr || (loc && loc.tr) || ''; const exTr = (j.tr || {})[flat.indexOf(p.ex)] || ''; if (exTr) (S.exc ||= {})[p.ex] = [p.ex, exTr]; return { en: p.en, tr, ex: p.ex, exTr, jx: 1 }; }).filter(w => w.tr);
+  let g = jobGroup(j.id); if (!g) { g = { id: jobGid(j.id), name: '💼 ' + j.title, job: j.id, words: [] }; S.custom.push(g); }
+  g.words = words.concat(g.words.filter(w => w.mine)); save();
+}
+
+function Jobs() {
+  setTitle('İş İlanları Analiz', '#home'); setTab('jobs');
+  const js = jobs().slice().sort((a, b) => b.at - a.at);
+  view.innerHTML = `
+  <div class="card"><b style="font-size:18px">➕ Yeni ilan ekle</b>
+    <p class="mute small" style="margin:6px 0 10px">İlanın linkini yapıştır ve "Linkten getir"e bas ya da ilan metnini kopyalayıp aşağıya yapıştır. LinkedIn gibi siteler bazen giriş ister; o zaman metni kopyalayıp yapıştırman yeterli.</p>
+    <input type="text" id="jTitle" placeholder="Başlık (ör. Tüpraş – Makine Mühendisi)">
+    <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input type="url" id="jUrl" placeholder="İlan linki (isteğe bağlı)"><button class="btn ghost" id="jFetch" style="flex:none">Linkten getir</button></div>
+    <textarea id="jText" rows="7" placeholder="İlan metnini buraya yapıştır…" style="margin-top:8px;width:100%"></textarea>
+    <div id="jMsg" class="mute small" style="margin:6px 0"></div>
+    <button class="btn" id="jSave" style="width:100%">Kaydet ve analiz et</button></div>
+  <h3>İlanlarım (${js.length})</h3>
+  <div class="list">${js.map((j, i) => { const g = jobGroup(j.id); const s = g ? groupStats({ ...g, set: 'jobs' }) : { total: 0, known: 0 };
+    return `<a class="item" href="#job/${j.id}"><span class="dot ${TILE_COLORS[i % TILE_COLORS.length]}">💼</span><span class="grow"><b>${esc(j.title)}</b><small>${new Date(j.at).toLocaleDateString('tr-TR')} · ${j.p.flat().length} cümle · ${s.total} kelime · ${s.known} biliyorum</small></span></a>`; }).join('') || '<div class="empty">Henüz ilan eklemedin. İlk ilanını yukarıdan ekle.</div>'}</div>`;
+  const msg = t => $('#jMsg').textContent = t;
+  $('#jFetch').onclick = async () => {
+    const u = $('#jUrl').value.trim(); if (!/^https?:\/\//i.test(u)) return toast('Önce ilanın linkini yapıştır');
+    if (!navigator.onLine) return msg('Linkten getirmek için internet gerekiyor.');
+    msg('İlan getiriliyor…'); const t = await fetchJobText(u);
+    if (!t) return msg('Bu linkten metin alınamadı (site giriş istiyor olabilir). İlan sayfasındaki metni kopyalayıp yukarıdaki kutuya yapıştır.');
+    $('#jText').value = t; msg('Metin geldi. İlanla ilgisi olmayan kısımlar (menü, benzer ilanlar vb.) varsa silip kaydedebilirsin.');
+    if (!$('#jTitle').value.trim()) $('#jTitle').value = (t.split('\n').find(l => l.trim().length > 4) || '').slice(0, 70);
+  };
+  $('#jSave').onclick = async () => {
+    const text = $('#jText').value.trim(); if (text.split(/\s+/).length < 15) return toast('İlan metnini yapıştır (en az birkaç cümle)');
+    const title = $('#jTitle').value.trim() || (text.split('\n').find(l => l.trim().length > 4) || 'İş ilanı').trim().slice(0, 70);
+    const j = { id: Date.now().toString(36), title, url: $('#jUrl').value.trim(), at: Date.now(), p: splitJob(text), tr: {} };
+    jobs().push(j); save(); $('#jSave').disabled = true;
+    try { await buildJobWords(j, msg); } catch (e) { console.error(e); }
+    location.hash = 'job/' + j.id;
+  };
+}
+
+function JobView(id) {
+  const j = jobById(id); if (!j) return Jobs();
+  setTitle(j.title, '#jobs'); setTab('jobs');
+  const flat = j.p.flat(); const g = jobGroup(j.id); const showTr = !!S.settings.jobTr;
+  let k = 0;
+  const body = j.p.map(par => showTr
+    ? `<div class="jpar">${par.map(s => { const i = k++; return `<div class="jpair"><span class="js" data-i="${i}">${esc(s)}</span><div class="jtr">${j.tr[i] ? esc(j.tr[i]) : '<span class="mute">çevriliyor…</span>'}</div></div>`; }).join('')}</div>`
+    : `<p class="jpar">${par.map(s => `<span class="js" data-i="${k++}">${esc(s)}</span>`).join(' ')}</p>`).join('');
+  const ws = g ? wordsOf(g) : [];
+  view.innerHTML = `
+  <div class="card">
+    <div class="row" style="flex-wrap:wrap;gap:8px">
+      <button class="btn ${showTr ? '' : 'ghost'} sm" id="jTrAll">🇹🇷 ${showTr ? 'Türkçeyi gizle' : 'Tümünü Türkçe göster'}</button>
+      ${g && ws.length ? `<a class="btn sm" href="#group/${encodeURIComponent(g.id)}">📚 Kelimeleri çalış (${ws.length})</a>` : `<button class="btn sm" id="jMk">📚 Kelime listesi çıkar</button>`}
+      ${j.url ? `<a class="btn ghost sm" href="${esc(j.url)}" target="_blank" rel="noopener">🔗 İlanın aslı</a>` : ''}
+    </div>
+    <p class="mute small" style="margin:8px 0 0">Anlamadığın cümleye dokun: Türkçesi ve dokunduğun kelimenin anlamı açılır. Oradan yıldızlayabilir, klasöre ya da bu ilanın kelime listesine ekleyebilirsin.</p></div>
+  <div class="card jobtext">${body}</div>
+  ${g ? `<h3>Bu ilanın kelime listesi (${ws.length})</h3><div class="list" id="jWords">${ws.map((w, i) => `<div class="item"><span class="grow"><b>${esc(w.en)}</b><small>${esc(w.tr)}</small></span><button class="btn ghost sm" data-del="${i}" aria-label="Listeden çıkar" style="flex:none">✕</button></div>`).join('')}</div>
+    <div class="row" style="margin-top:10px"><button class="btn ghost sm" id="jRe">↻ Listeyi yeniden çıkar</button></div>` : ''}
+  <div class="row" style="margin-top:18px"><button class="btn ghost sm" id="jDel" style="color:var(--red)">🗑 İlanı sil</button></div>`;
+  if (showTr) (async () => {
+    const miss = flat.map((s, i) => i).filter(i => !j.tr[i]); if (!miss.length || !navigator.onLine) return;
+    for (let a = 0; a < miss.length; a += 12) {
+      const part = miss.slice(a, a + 12); const t = await trLines(part.map(i => flat[i]));
+      part.forEach((i, n) => { if (t[n]) j.tr[i] = t[n]; const el = view.querySelector(`.js[data-i="${i}"]`); if (el && t[n]) el.nextElementSibling.textContent = t[n]; });
+      save(); if (location.hash !== '#job/' + id) return;
+    }
+  })();
+  $('#jTrAll').onclick = () => { S.settings.jobTr = !showTr; save(); if (!showTr && !navigator.onLine && Object.keys(j.tr).length < flat.length) toast('Çeviri için internet gerekiyor'); JobView(id); };
+  const mk = $('#jMk') || $('#jRe');
+  if (mk) mk.onclick = async () => { if (!navigator.onLine) return toast('Kelime listesi için internet gerekiyor'); mk.disabled = true; mk.textContent = 'Hazırlanıyor…'; await buildJobWords(j, t => mk.textContent = t); JobView(id); };
+  $('#jDel').onclick = () => { if (!confirm('Bu ilan ve kelime listesi silinsin mi?')) return; S.jobs = jobs().filter(x => x.id !== id); S.custom = S.custom.filter(x => x.id !== jobGid(id)); save(); location.hash = 'jobs'; };
+  const wl = $('#jWords'); if (wl) wl.onclick = e => { const b = e.target.closest('[data-del]'); if (!b) return; g.words.splice(+b.dataset.del, 1); save(); JobView(id); };
+  view.querySelector('.jobtext').onclick = e => {
+    const sEl = e.target.closest('.js'); if (!sEl) return;
+    view.querySelectorAll('.js.on').forEach(x => x.classList.remove('on')); sEl.classList.add('on');
+    jobSheet(j, +sEl.dataset.i, wordAt(e.clientX, e.clientY));
+  };
+}
+
+function jobSheet(j, i, hit) {
+  const s = j.p.flat()[i];
+  let sh = $('#sheetJob'); if (!sh) { sh = document.createElement('div'); sh.id = 'sheetJob'; sh.className = 'sheet'; document.body.appendChild(sh); }
+  let word = null;
+  if (hit) { let loc = null, en = hit.w; if (hit.next) { const two = lookup(hit.w + ' ' + hit.next); if (two) { loc = two; en = hit.w + ' ' + hit.next; } } if (!loc) loc = lookup(hit.w); word = { en: loc ? loc.en : en.toLowerCase(), tr: loc ? loc.tr : '' }; }
+  const say = ICON_SAY.replace('<svg', '<svg width="20" height="20" style="fill:none;stroke:currentColor;stroke-width:2.2"');
+  const star = jobStarList();
+  const starred = en => star.words.some(x => x.en.toLowerCase() === en.toLowerCase());
+  const inList = en => { const g = jobGroup(j.id); return g && g.words.some(x => x.en.toLowerCase() === en.toLowerCase()); };
+  const draw = () => {
+    const tr = j.tr[i];
+    sh.innerHTML = `<div class="sheet-box">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><b class="mute small">CÜMLE</b><button class="btn ghost sm" data-x>Kapat</button></div>
+      <div style="font-size:18px;font-weight:800;margin:6px 0">${esc(s)}</div>
+      <div style="font-size:17px;font-weight:700;color:var(--violet)">${tr ? esc(tr) : navigator.onLine ? '<span class="mute small">Türkçesi getiriliyor…</span>' : '<span class="mute small">Çeviri için internet gerekiyor.</span>'}</div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" data-say="s">${say}</button><button class="btn ${starred(s) ? '' : 'ghost'} sm" data-star="s">${starred(s) ? '★ Yıldızlı' : '☆ Cümleyi yıldızla'}</button><button class="btn ghost sm" data-fold="s">📁 Klasöre ekle</button></div>
+      ${word ? `<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+      <b class="mute small">DOKUNDUĞUN KELİME</b>
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap;margin-top:4px"><div><div style="font-size:24px;font-weight:900">${esc(word.en)}</div><div style="font-size:19px;font-weight:800;color:var(--violet)">${word.tr ? esc(word.tr) : '<span class="mute small">Anlamı aranıyor…</span>'}</div></div><button class="btn ghost sm" data-say="w" style="flex:none">${say}</button></div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn ${starred(word.en) ? '' : 'ghost'} sm" data-star="w">${starred(word.en) ? '★ Yıldızlı' : '☆ Yıldızla'}</button><button class="btn ghost sm" data-fold="w">📁 Klasöre ekle</button><button class="btn ${inList(word.en) ? '' : 'ghost'} sm" data-add>${inList(word.en) ? '✔ İlanın listesinde' : '➕ İlanın listesine ekle'}</button></div>` : ''}</div>`;
+  };
+  draw(); sh.hidden = false;
+  if (!j.tr[i] && navigator.onLine) netTranslate(s).then(t => { if (t) { j.tr[i] = t; (S.exc ||= {})[s] = [s, t]; save(); } if (!sh.hidden) draw(); });
+  if (word && !word.tr && navigator.onLine) netTranslate(word.en).then(t => { word.tr = t || '(bulunamadı)'; if (!sh.hidden) draw(); });
+  const card = which => which === 's' ? { en: s, tr: j.tr[i] || '' } : { en: word.en, tr: word.tr, ex: s, exTr: j.tr[i] || '' };
+  sh.onclick = e => {
+    if (e.target === sh || e.target.closest('[data-x]')) { sh.hidden = true; view.querySelectorAll('.js.on').forEach(x => x.classList.remove('on')); return; }
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.say) return speak(b.dataset.say === 's' ? s : word.en);
+    const c = b.dataset.star || b.dataset.fold ? card(b.dataset.star || b.dataset.fold) : null;
+    if (c && (!c.tr || c.tr === '(bulunamadı)')) return toast('Türkçesi gelmeden eklenemez');
+    if (b.dataset.star) { const k = star.words.findIndex(x => x.en.toLowerCase() === c.en.toLowerCase()); if (k >= 0) star.words.splice(k, 1); else { star.words.push({ ...c, src: jobGid(j.id) }); toast('Yıldızlandı ⭐'); } save(); return draw(); }
+    if (b.dataset.fold) { sh.hidden = true; return favPicker({ id: jobGid(j.id) }, c); }
+    if (b.hasAttribute('data-add')) { if (!word.tr || word.tr === '(bulunamadı)') return toast('Anlamı gelmeden eklenemez');
+      let g = jobGroup(j.id); if (!g) { g = { id: jobGid(j.id), name: '💼 ' + j.title, job: j.id, words: [] }; S.custom.push(g); }
+      const k = g.words.findIndex(x => x.en.toLowerCase() === word.en.toLowerCase()); if (k >= 0) g.words.splice(k, 1); else { g.words.unshift({ ...card('w'), jx: 1, mine: 1 }); toast('Kelime listesine eklendi'); }
+      save(); draw(); }
+  };
+}
+
 /* ---------- başlat ---------- */
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;

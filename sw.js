@@ -1,6 +1,6 @@
 // ENGLISH APP service worker: uygulama ve veriler telefondaki önbellekten anında açılır (internet olmasa ya da çok zayıf olsa da).
 // İnternet varsa dosyalar arka planda yenilenir; yeni sürüm (V değişince) kurulunca sayfa kendini yeniler.
-const V = 'english-app-v26';
+const V = 'english-app-v27';
 const PAGES = 'english-app-pages';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'apple-touch-icon.png', 'data/vocab.json', 'data/lessons.json', 'data/quiz.json', 'data/docs.json', 'data/shadow.json', 'data/examples.json'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
