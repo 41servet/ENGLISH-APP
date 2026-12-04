@@ -892,7 +892,7 @@ function Report() {
     <p class="small" style="margin-bottom:0"><a href="#about">Uygulama hakkında</a></p></div>`;
   $('#exp').onclick = () => { const b = new Blob([JSON.stringify(S)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'english-app-yedek-' + today() + '.json'; a.click(); };
   $('#notesSave').onclick = () => { S.notes = $('#notes').value; save(); toast('Hatırlatıcı kaydedildi'); };
-  $('#imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); if (!d.w) throw 0; S = Object.assign(blank(), d); save(); toast('Yedek yüklendi'); Report(); } catch { toast('Bu dosya geçerli bir yedek değil'); } };
+  $('#imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); if (!d.w && !d.jobs) throw 0; mergeBackup(d); toast('Yedek bu cihazdakilerle birleştirildi'); Report(); } catch { toast('Bu dosya geçerli bir yedek değil'); } };
   $('#auto').onchange = e => { S.settings.auto = e.target.checked; save(); };
 }
 function About() {
@@ -1283,10 +1283,21 @@ function Jobs() {
     <textarea id="jText" rows="7" placeholder="İlan metnini buraya yapıştır…" style="margin-top:8px;width:100%"></textarea>
     <div id="jMsg" class="mute small" style="margin:6px 0"></div>
     <button class="btn" id="jSave" style="width:100%">Kaydet ve analiz et</button></div>
+  <details class="card"><summary><b>📲 İlanları başka cihaza aktar</b></summary>
+    <p class="mute small">Bilgisayarda "Kopyala"ya bas, çıkan metni kendine (ör. WhatsApp ile) gönder. Telefonda o metni aşağıdaki kutuya yapıştırıp "İçeri al"a bas. İlanlar, kelime listeleri ve yıldızlıların gelir; telefondakiler silinmez.</p>
+    <button class="btn ghost sm" id="jCopy">📋 İlanlarımı kopyala</button>
+    <textarea id="jPaste" rows="3" placeholder="Aktarım metnini buraya yapıştır…" style="margin-top:8px;width:100%"></textarea>
+    <button class="btn sm" id="jImp" style="margin-top:6px">İçeri al</button></details>
   <h3>İlanlarım (${js.length})</h3>
   <div class="list">${js.map((j, i) => { const g = jobGroup(j.id); const s = g ? groupStats({ ...g, set: 'jobs' }) : { total: 0, known: 0 };
     return `<a class="item" href="#job/${j.id}"><span class="dot ${TILE_COLORS[i % TILE_COLORS.length]}">💼</span><span class="grow"><b>${esc(j.title)}</b><small>${new Date(j.at).toLocaleDateString('tr-TR')} · ${j.p.flat().length} cümle · ${s.total} kelime · ${s.known} biliyorum</small></span></a>`; }).join('') || '<div class="empty">Henüz ilan eklemedin. İlk ilanını yukarıdan ekle.</div>'}</div>`;
   const msg = t => $('#jMsg').textContent = t;
+  $('#jCopy').onclick = async () => { if (!jobs().length) return toast('Aktarılacak ilan yok');
+    const ids = new Set(jobs().map(j => jobGid(j.id)));
+    const pack = 'ENGLISHAPP-ILAN:' + JSON.stringify({ jobs: jobs(), custom: S.custom.filter(g => ids.has(g.id) || g.id === JOB_STAR || g.fav) });
+    try { await navigator.clipboard.writeText(pack); toast('Kopyalandı. Şimdi telefona gönder.'); } catch { $('#jPaste').value = pack; $('#jPaste').select(); toast('Kutudaki metni seçip kopyala'); } };
+  $('#jImp').onclick = () => { const t = $('#jPaste').value.trim(); const i = t.indexOf('{');
+    try { const d = JSON.parse(t.slice(i)); if (!d.jobs) throw 0; const n0 = jobs().length; mergeBackup(d); toast((jobs().length - n0) + ' ilan eklendi'); Jobs(); } catch { toast('Metin tam yapıştırılmamış olabilir'); } };
   $('#jFetch').onclick = async () => {
     const u = $('#jUrl').value.trim(); if (!/^https?:\/\//i.test(u)) return toast('Önce ilanın linkini yapıştır');
     if (!navigator.onLine) return msg('Linkten getirmek için internet gerekiyor.');
@@ -1386,6 +1397,15 @@ function jobSheet(j, i, hit) {
   };
 }
 
+/* Yedek birleştirme: bu cihazdaki hiçbir şey silinmez; ilanlar, klasörler, yıldızlılar ve ilerleme eklenir. */
+function mergeBackup(d) {
+  const lk = w => (w.src || '') + '::' + String(w.en).toLowerCase();
+  for (const k of ['read', 'quiz', 'days', 'star', 'docs', 'exc', 'trc', 'extra']) if (d[k] && typeof d[k] === 'object') S[k] = Object.assign({}, d[k], S[k] || {});
+  for (const [k, v] of Object.entries(d.w || {})) { const c = S.w[k]; if (!c || (v && (v.d || 0) > (c.d || 0))) S.w[k] = v; }
+  for (const g of d.custom || []) { const c = S.custom.find(x => x.id === g.id); if (!c) { S.custom.push(g); continue; } const have = new Set(c.words.map(lk)); for (const w of g.words || []) if (!have.has(lk(w))) c.words.push(w); }
+  for (const j of d.jobs || []) if (!jobs().some(x => x.id === j.id)) jobs().push(j);
+  save();
+}
 /* ---------- başlat ---------- */
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
